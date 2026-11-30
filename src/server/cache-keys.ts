@@ -9,3 +9,7 @@ export const teamsCacheKey = (year: number) => `teams-${year}`;
 export const seasonStatsCacheKey = (year: number) => `player-season-stats-${year}`;
 /** Live data is stored per week so completed weeks are never overwritten. */
 export const liveStatsCacheKey = (year: number, week: number) => `live-stats-${year}-week-${week}`;
+/** FBS-vs-FBS games from week 13 on, which members pick winners for. */
+export const gamesCacheKey = (year: number) => `games-${year}`;
+/** The 12 playoff seeds, written once the committee's final field is known. */
+export const playoffCacheKey = (year: number) => `playoff-${year}`;

@@ -1,0 +1,172 @@
+import { useEffect, useMemo, useState } from 'react';
+import { toast } from 'sonner';
+import { CheckCircle, Lock, XCircle } from '@phosphor-icons/react';
+import { isGameLocked, weeklyPickGames, winnerSide, type PickGame, type PickSide, type PickTeam } from '@/lib/game-picks';
+import { fetchGamePicks, saveGamePick } from '@/lib/pick-api';
+import { useMinuteClock } from '@/hooks/use-minute-clock';
+import { Badge } from '@/components/ui/badge';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { cn } from '@/lib/utils';
+
+interface GamePicksViewProps {
+  leagueId: string;
+  week: number;
+  games: readonly PickGame[];
+  isLoading: boolean;
+  error: Error | null;
+}
+
+const dayLabel = (kickoff: string) =>
+  new Date(kickoff).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
+
+function TeamButton({ team, points, side, selected, locked, result, onPick }: {
+  team: PickTeam; points: number | null; side: PickSide; selected: boolean; locked: boolean;
+  result: 'correct' | 'wrong' | null; onPick: (side: PickSide) => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={selected}
+      aria-label={`Pick ${team.name}`}
+      disabled={locked}
+      onClick={() => onPick(side)}
+      className={cn(
+        'flex flex-1 items-center gap-2 rounded-md border px-3 py-2 text-left transition-colors',
+        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+        selected ? 'border-primary bg-primary/10 font-semibold' : 'border-border',
+        !locked && !selected && 'hover:bg-muted',
+        locked && 'cursor-default opacity-90',
+        selected && result === 'correct' && 'border-green-600 bg-green-50 text-green-900',
+        selected && result === 'wrong' && 'border-red-500 bg-red-50 text-red-900',
+      )}
+    >
+      {team.logo
+        ? <img src={team.logo} alt="" className="h-6 w-6 shrink-0 object-contain" loading="lazy" />
+        : <span className="h-6 w-6 shrink-0 rounded bg-muted" aria-hidden="true" />}
+      <span className="min-w-0 flex-1 truncate">{team.name}</span>
+      {points !== null && <span className="tabular-nums text-sm text-muted-foreground">{points}</span>}
+      {selected && result === 'correct' && <CheckCircle size={18} weight="fill" className="shrink-0 text-green-600" aria-label="Correct" />}
+      {selected && result === 'wrong' && <XCircle size={18} weight="fill" className="shrink-0 text-red-500" aria-label="Incorrect" />}
+    </button>
+  );
+}
+
+export function GamePicksView({ leagueId, week, games, isLoading, error }: GamePicksViewProps) {
+  const now = new Date(useMinuteClock());
+  const [picks, setPicks] = useState<Record<string, PickSide> | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const weekGames = useMemo(() => weeklyPickGames(games, week), [games, week]);
+  const playoffCount = useMemo(() => games.filter(game => game.week === week && game.playoff !== null).length, [games, week]);
+
+  useEffect(() => {
+    let current = true;
+    setPicks(null);
+    setLoadError(null);
+    fetchGamePicks(leagueId)
+      .then(result => { if (current) setPicks(result); })
+      .catch((reason: unknown) => { if (current) setLoadError(reason instanceof Error ? reason.message : 'Could not load your picks'); });
+    return () => { current = false; };
+  }, [leagueId]);
+
+  const choose = async (game: PickGame, side: PickSide) => {
+    if (!picks || isGameLocked(game, new Date())) return;
+    const previous = picks[game.id];
+    // Tapping the chosen team again clears the pick.
+    const next = previous === side ? null : side;
+    const apply = (value: PickSide | null) => setPicks(current => {
+      const copy = { ...(current ?? {}) };
+      if (value) copy[game.id] = value; else delete copy[game.id];
+      return copy;
+    });
+    apply(next);
+    try {
+      await saveGamePick(leagueId, game.id, next);
+    } catch (reason) {
+      apply(previous ?? null);
+      toast.error(reason instanceof Error ? reason.message : 'Your pick could not be saved');
+    }
+  };
+
+  const days = useMemo(() => {
+    const grouped = new Map<string, PickGame[]>();
+    for (const game of weekGames) {
+      const label = dayLabel(game.kickoff);
+      grouped.set(label, [...(grouped.get(label) ?? []), game]);
+    }
+    return [...grouped];
+  }, [weekGames]);
+
+  const pickedCount = weekGames.filter(game => picks?.[game.id]).length;
+  const correctCount = weekGames.filter(game => {
+    const winner = winnerSide(game);
+    return winner !== null && picks?.[game.id] === winner;
+  }).length;
+
+  if (isLoading && games.length === 0) return <Card><CardContent className="py-6">Loading games...</CardContent></Card>;
+  if (error && games.length === 0) return <Card><CardContent className="py-6" role="alert">Games could not be loaded. {error.message}</CardContent></Card>;
+
+  return (
+    <div className="space-y-4">
+      <Card>
+        <CardHeader className="pb-2">
+          <CardTitle className="flex flex-wrap items-center justify-between gap-2 text-lg">
+            <span>Week {week} game picks</span>
+            {weekGames.length > 0 && (
+              <Badge variant="outline">{pickedCount} of {weekGames.length} picked{correctCount > 0 && ` · ${correctCount} correct`}</Badge>
+            )}
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="text-sm text-muted-foreground">
+          Choose the winner of each game. One point for every correct pick. Each game locks when it kicks off.
+          {playoffCount > 0 && ' College Football Playoff games are picked in the bracket.'}
+        </CardContent>
+      </Card>
+
+      {loadError && <Card><CardContent className="py-4" role="alert">{loadError}</CardContent></Card>}
+
+      {weekGames.length === 0 && (
+        <Card><CardContent className="py-6 text-muted-foreground">
+          {playoffCount > 0
+            ? 'The only games this week are College Football Playoff games. Fill out your bracket in the Playoff Bracket tab.'
+            : 'No games are scheduled for this week yet.'}
+        </CardContent></Card>
+      )}
+
+      {days.map(([label, dayGames]) => (
+        <section key={label} aria-label={label} className="space-y-2">
+          <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">{label}</h3>
+          {dayGames.map(game => {
+            const locked = isGameLocked(game, now);
+            const winner = winnerSide(game);
+            const mine = picks?.[game.id];
+            const resultFor = (side: PickSide) => winner === null ? null : winner === side ? 'correct' : 'wrong';
+            const started = game.homePoints !== null || game.awayPoints !== null;
+            return (
+              <Card key={game.id}>
+                <CardContent className="space-y-2 py-3">
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                    <TeamButton team={game.away} points={started ? game.awayPoints : null} side="away"
+                      selected={mine === 'away'} locked={locked || !picks} result={mine === 'away' ? resultFor('away') : null} onPick={side => void choose(game, side)} />
+                    <span className="hidden text-sm text-muted-foreground sm:block">{game.neutralSite ? 'vs' : 'at'}</span>
+                    <TeamButton team={game.home} points={started ? game.homePoints : null} side="home"
+                      selected={mine === 'home'} locked={locked || !picks} result={mine === 'home' ? resultFor('home') : null} onPick={side => void choose(game, side)} />
+                  </div>
+                  <div className="flex items-center justify-between text-xs text-muted-foreground">
+                    <span>
+                      {game.completed ? 'Final'
+                        : game.kickoffTbd ? 'Time TBD'
+                          : new Date(game.kickoff).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}
+                    </span>
+                    {locked && !game.completed && <span className="flex items-center gap-1"><Lock size={12} /> Locked{!mine && ' - no pick'}</span>}
+                    {game.completed && !mine && <span>No pick</span>}
+                  </div>
+                </CardContent>
+              </Card>
+            );
+          })}
+        </section>
+      ))}
+      {!picks && !loadError && weekGames.length > 0 && <p className="text-sm text-muted-foreground">Loading your picks...</p>}
+    </div>
+  );
+}

@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { playersCacheKey, schedulesCacheKey } from './cache-keys';
+import { gamesCacheKey, playersCacheKey, schedulesCacheKey } from './cache-keys';
 import { sourceMetadataKey } from './cache-publication';
 import { ALL_WEEKS } from '../lib/types';
 
@@ -235,4 +235,28 @@ export function projectScheduleGate(year: number) {
           and g.value->>'gameDate' <> '') as kickoffs
     from data_cache c
     where c.key in (${key}, ${sourceMetadataKey(key)})`;
+}
+
+/**
+ * Compact facts for pick games, filtered inside Postgres. The games cache
+ * carries names and logos for every game of the postseason, which scoring and
+ * lock checks never need, so only the few fields they use leave the database.
+ */
+export function projectPickGames(year: number, filter: { ids?: readonly string[]; playoff?: boolean; completed?: boolean } = {}) {
+  const conditions = [sql`c.key = ${gamesCacheKey(year)}`];
+  if (filter.ids) conditions.push(sql`${JSON.stringify(filter.ids)}::jsonb @> jsonb_build_array(g.value->'id')`);
+  if (filter.playoff) conditions.push(sql`jsonb_typeof(g.value->'playoff') = 'string'`);
+  if (filter.completed) conditions.push(sql`g.value->'completed' = 'true'::jsonb`);
+  return sql`
+    select jsonb_build_object(
+      'id', g.value->'id', 'week', g.value->'week', 'kickoff', g.value->'kickoff',
+      'completed', g.value->'completed', 'homePoints', g.value->'homePoints',
+      'awayPoints', g.value->'awayPoints', 'playoff', g.value->'playoff',
+      'homeId', g.value#>'{home,id}', 'awayId', g.value#>'{away,id}'
+    ) as game
+    from data_cache c
+    cross join lateral jsonb_array_elements(
+      case when jsonb_typeof(c.data) = 'array' then c.data else '[]'::jsonb end
+    ) g(value)
+    where ${sql.join(conditions, sql` and `)}`;
 }

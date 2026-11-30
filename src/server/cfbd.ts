@@ -61,6 +61,8 @@ export type CfbdGame = {
   awayTeam: string;
   awayConference: string | null;
   awayPoints: number | null;
+  /** Free text such as "College Football Playoff Semifinal at the ...". */
+  notes?: string | null;
 };
 
 export type CfbdCalendarWeek = {
@@ -214,6 +216,16 @@ export async function getGames(
  */
 export const getAllDivisionGames = (year: number, seasonType = 'both') =>
   cfbdFetch<CfbdGame[]>('/games', { year, seasonType });
+
+export type CfbdRankingWeek = {
+  season: number;
+  seasonType: string;
+  week: number;
+  polls: Array<{ poll: string; ranks: Array<{ rank: number; teamId: number | null; school: string }> }>;
+};
+
+/** Every poll for the year in one request; callers pick the poll and week. */
+export const getRankings = (year: number) => cfbdFetch<CfbdRankingWeek[]>('/rankings', { year });
 
 export const getCalendar = (year: number) => cfbdFetch<CfbdCalendarWeek[]>('/calendar', { year });
 

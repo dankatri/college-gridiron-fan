@@ -18,7 +18,7 @@ for (const width of [768, 1024, 1280]) {
     await page.getByRole('menuitemradio', { name: 'National Championship', exact: true }).click();
     await expect(postseason).toContainText('NCG');
     await expect(navigation.locator('[role="tab"][aria-selected="true"]')).toHaveCount(0);
-    const status = page.getByText('Week 18 lineup is open - each player locks when their own game kicks off', { exact: true });
+    const status = page.getByText('Week 18: pick the winner of each game - each game locks at kickoff', { exact: true });
     await expect(status).toBeVisible();
     const navBox = (await navigation.boundingBox())!;
     const completedBox = (await completed.boundingBox())!;

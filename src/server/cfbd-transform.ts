@@ -9,6 +9,7 @@
 import type { GameStatus, Player, PlayerStats, TeamSchedule, WeeklyGame } from '../lib/types';
 import { SCORING_RULES } from '../lib/types';
 import { isClassification } from '../lib/classification';
+import { GAME_PICK_START_WEEK, type PickGame, type PickTeam, type PlayoffRound } from '../lib/game-picks';
 import type { Classification } from '../lib/classification';
 import type {
   CfbdGame,
@@ -473,4 +474,48 @@ export function buildGameStatuses(games: CfbdGame[], week: number, now = new Dat
       lastUpdated: now,
     };
   });
+}
+
+export function playoffRoundFromNotes(notes: string | null | undefined): PlayoffRound | null {
+  if (!notes || !/college football playoff/i.test(notes)) return null;
+  if (/first round/i.test(notes)) return 'first-round';
+  if (/quarterfinal/i.test(notes)) return 'quarterfinal';
+  if (/semifinal/i.test(notes)) return 'semifinal';
+  if (/national championship/i.test(notes)) return 'final';
+  return null;
+}
+
+/**
+ * The games members pick from week 13 on: every game between two teams in the
+ * directory, filed by kickoff like schedules are. Games with a team outside the
+ * directory (an FBS team's FCS opponent) are left out, since those teams have
+ * no name or logo to show and nobody is picking them.
+ */
+export function buildPickGames(options: {
+  teams: CfbdTeam[];
+  games: CfbdGame[];
+  weekForDate: (date: Date) => number | null;
+}): PickGame[] {
+  const teamsById = new Map(options.teams.map(team => [team.id, team]));
+  const toTeam = (team: CfbdTeam): PickTeam => ({ id: String(team.id), name: team.school, logo: pickLogo(team) ?? null });
+  const picks: PickGame[] = [];
+  for (const game of options.games) {
+    const home = teamsById.get(game.homeId);
+    const away = teamsById.get(game.awayId);
+    const kickoff = effectiveKickoff(game);
+    if (!home || !away || !kickoff) continue;
+    const week = options.weekForDate(kickoff);
+    if (week === null || week < GAME_PICK_START_WEEK) continue;
+    const completed = game.completed === true && game.homePoints !== null && game.awayPoints !== null;
+    // A TBD game is filed by its nudged midday kickoff but locks at CFBD's raw
+    // placeholder (the start of game day), as the real time could be any time.
+    const lockAt = game.startTimeTBD === true ? new Date(game.startDate!) : kickoff;
+    picks.push({
+      id: String(game.id), week, kickoff: lockAt.toISOString(), kickoffTbd: game.startTimeTBD === true,
+      home: toTeam(home), away: toTeam(away),
+      homePoints: game.homePoints ?? null, awayPoints: game.awayPoints ?? null,
+      completed, neutralSite: game.neutralSite === true, playoff: playoffRoundFromNotes(game.notes),
+    });
+  }
+  return picks.sort((a, b) => a.kickoff.localeCompare(b.kickoff) || a.id.localeCompare(b.id));
 }

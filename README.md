@@ -505,6 +505,40 @@ are the previous completed season's actual numbers** and live box scores are
 empty. League management, passkeys and account recovery return `501` rather than
 faking success.
 
+## Game picks and the playoff bracket (week 13 onward)
+
+From week 13 the lineup builder is replaced by a **Game Picks** tab; players
+are no longer picked. Week 13 and later are controlled by `GAME_PICK_START_WEEK`
+in `src/lib/game-picks.ts`.
+
+- **Weekly games.** Each week lists every FBS-vs-FBS game that is not a College
+  Football Playoff game. Pick a winner; tapping the chosen team again clears it.
+  Each game locks at its own kickoff (a game with no confirmed time locks at the
+  start of its day) and the API rejects late picks with `409`. One point per
+  correct winner.
+- **Playoff bracket.** Opens when the 12-team field is published and stays
+  editable until the first playoff game kicks off. It can be saved partially.
+  Points per correct pick: first round 1, quarterfinal 2, semifinal 4,
+  championship 8 (max 4x1 + 4x2 + 2x4 + 8 = 28). A pick counts when that seed
+  wins a game in that round, whoever it beat. Changing an earlier pick clears
+  the later picks that depended on it.
+- **Tie-breaker.** The predicted national championship score (champion's score
+  and runner-up's score, whole numbers 0-150, champion ahead). Ties on points go
+  to the smaller combined miss; no prediction ranks last.
+- **Standings.** A separate **Game Picks** tab in each league. The player-points
+  leaderboard is unchanged. Other members' picks are never exposed, only points.
+- **Seeds.** `refreshPlayoff` (`npm run refresh:playoff`, or the `playoff` job
+  of the Refresh data workflow) waits until the four first-round games appear in
+  the cached `games-{year}` snapshot, then makes one CFBD rankings call, takes the
+  latest committee poll, and seeds the 8 first-round teams plus the 4 best other
+  ranked teams in committee order. Seeds are published only if the first-round
+  games reproduce 5v12, 6v11, 7v10 and 8v9 with the higher seed at home; once
+  published they are final. The 12-team straight-seeded format is assumed for 2026.
+- **Data.** The schedule refresh also publishes `games-{year}` (all FBS games with
+  notes, no extra CFBD calls), served by `/api/games`. Picks live in the
+  `game_picks` and `bracket_picks` tables, which must exist before the endpoints
+  are used (`drizzle-kit push`).
+
 ## Measured changes
 
 Optimisation-phase initial-asset measurements on September 7, 2026, against

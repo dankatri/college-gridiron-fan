@@ -65,6 +65,14 @@ export async function fixture(context: TestContext, url: string) {
         subject_user_id uuid not null references users(id), actor_user_id uuid not null references users(id),
         season integer not null, week integer not null, previous_slots jsonb, new_slots jsonb not null,
         reason text, was_locked integer not null default 0, created_at timestamptz not null default now());
+      create table game_picks (league_id uuid not null references leagues(id) on delete cascade,
+        user_id uuid not null references users(id) on delete cascade, season integer not null,
+        game_id text not null, pick text not null, week integer not null,
+        updated_at timestamptz not null default now(), primary key(league_id,user_id,season,game_id));
+      create table bracket_picks (league_id uuid not null references leagues(id) on delete cascade,
+        user_id uuid not null references users(id) on delete cascade, season integer not null,
+        picks jsonb not null, final_winner_score integer, final_loser_score integer,
+        updated_at timestamptz not null default now(), primary key(league_id,user_id,season));
       create table data_cache (key text primary key, data jsonb not null, updated_at timestamptz not null default now());
     `);
     await tx.insert(users).values([
