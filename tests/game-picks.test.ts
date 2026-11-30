@@ -210,6 +210,13 @@ test('a game list that loses a final, a playoff game or a result is not publisha
   assert.deepEqual(pickGameRegressions(accepted, [accepted[0], accepted[1]]), []);
 });
 
+test('finished games from before the pick cutoff do not block publication', () => {
+  const rivalry = game({ id: 'rivalry', week: 13, completed: true, homePoints: 7, awayPoints: 3 });
+  const kept = game({ id: 'kept', completed: true, homePoints: 1, awayPoints: 0 });
+  assert.deepEqual(pickGameRegressions([rivalry, kept], [kept]), []);
+  assert.equal(pickGameRegressions([rivalry, kept], []).length, 1);
+});
+
 test('seeds need a second sighting, unchanged, after the confirmation window', () => {
   const field = [{ id: 'a' }, { id: 'b' }];
   const t0 = new Date('2026-12-07T08:00:00.000Z');
