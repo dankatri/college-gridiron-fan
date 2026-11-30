@@ -205,6 +205,7 @@ test('a game list that loses a final, a playoff game or a result is not publisha
   assert.deepEqual(pickGameRegressions(accepted, accepted), []);
   assert.deepEqual(pickGameRegressions(accepted, [accepted[2]]).length, 2);
   assert.equal(pickGameRegressions(accepted, [{ ...accepted[0], completed: false }, accepted[1]]).length, 1);
+  assert.equal(pickGameRegressions(accepted, [accepted[0], { ...accepted[1], playoff: null }]).length, 1);
   // A scheduled game that simply disappears (cancelled) does not block publication.
   assert.deepEqual(pickGameRegressions(accepted, [accepted[0], accepted[1]]), []);
 });

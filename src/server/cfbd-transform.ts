@@ -536,6 +536,7 @@ export function pickGameRegressions(previous: readonly PickGame[], next: readonl
     const candidate = nextById.get(game.id);
     if (!candidate) problems.push(`game ${game.id} (${game.away.name} at ${game.home.name}) is missing`);
     else if (game.completed && !candidate.completed) problems.push(`game ${game.id} is no longer final`);
+    else if (game.playoff !== null && candidate.playoff !== game.playoff) problems.push(`game ${game.id} lost its playoff round`);
   }
   return problems;
 }

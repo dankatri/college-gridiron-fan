@@ -15,7 +15,10 @@ export default async function handler(): Promise<Response> {
     ]);
     // The version has to change when seeds are published, or clients that
     // already hold the games would discard the newly opened bracket.
-    const contentVersion = `${metadata.contentVersion ?? ''}|${seeds ? seeds.map(seed => seed.id).join(',') : 'no-seeds'}`;
+    // An unknown games version stays unknown, so clients never trust a made-up one.
+    const contentVersion = metadata.contentVersion === null
+      ? null
+      : `${metadata.contentVersion}|${seeds ? seeds.map(seed => seed.id).join(',') : 'no-seeds'}`;
     return new Response(JSON.stringify({ games: Array.isArray(data) ? data : [], seeds, ...metadata, contentVersion }), {
       status: 200,
       headers: {
