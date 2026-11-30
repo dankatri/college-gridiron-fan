@@ -101,7 +101,7 @@ export function BracketView({ leagueId, seeds, games }: BracketViewProps) {
     );
   }
 
-  const readOnly = locked || !loaded;
+  const readOnly = locked || !loaded || saving;
   const choose = (slot: BracketSlot, seed: number) => {
     if (readOnly) return;
     setPicks(current => pruneBracketPicks({ ...current, [slot.id]: current[slot.id] === seed ? undefined : seed }));

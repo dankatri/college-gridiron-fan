@@ -79,6 +79,8 @@ export function slotMatchup(slot: BracketSlot, picks: BracketPicks): [number | n
 export interface BracketValidation {
   ok: boolean;
   error?: string;
+  /** The picks as validated: only numeric picks for known slots. */
+  picks?: BracketPicks;
 }
 
 export function validateBracketPicks(picks: Readonly<Record<string, unknown>>): BracketValidation {
@@ -94,7 +96,7 @@ export function validateBracketPicks(picks: Readonly<Record<string, unknown>>): 
     if (pick !== a && pick !== b) return { ok: false, error: `${slot.id} must be won by a team that reaches it` };
     typed[slot.id] = pick;
   }
-  return { ok: true };
+  return { ok: true, picks: typed };
 }
 
 /**
@@ -243,4 +245,35 @@ export function deriveSeeds(
   const matches = FIRST_ROUND_PAIRS.every(([high, low]) => firstRoundGames.some(game =>
     seedOf.get(game.home.id) === high && seedOf.get(game.away.id) === low));
   return matches ? seeds : null;
+}
+
+/**
+ * Seeds are final once published and members' picks are stored against them, so
+ * a poll that predates the committee's final release must never be published.
+ * The source gives no release date, so a field is only accepted once the same
+ * seed order has been observed again at least this long after it first appeared.
+ */
+export const SEED_CONFIRMATION_MS = 12 * 60 * 60 * 1000;
+
+export interface SeedCandidate {
+  fingerprint: string;
+  firstSeenAt: string;
+}
+
+export const seedFingerprint = (seeds: readonly Pick<PlayoffSeed, 'id'>[]) => seeds.map(seed => seed.id).join(',');
+
+export function observeSeedCandidate(
+  previous: SeedCandidate | null,
+  seeds: readonly Pick<PlayoffSeed, 'id'>[],
+  now: Date,
+): { candidate: SeedCandidate; confirmed: boolean; changed: boolean } {
+  const fingerprint = seedFingerprint(seeds);
+  if (previous && previous.fingerprint === fingerprint) {
+    return {
+      candidate: previous,
+      confirmed: now.getTime() - Date.parse(previous.firstSeenAt) >= SEED_CONFIRMATION_MS,
+      changed: false,
+    };
+  }
+  return { candidate: { fingerprint, firstSeenAt: now.toISOString() }, confirmed: false, changed: true };
 }

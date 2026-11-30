@@ -1,19 +1,19 @@
 import pLimit from 'p-limit';
 import { z } from 'zod';
 import { SEASON_YEAR, REGULAR_SEASON_LAST_WEEK, weekForDate } from '../../src/lib/season-config';
-import { buildGameStatuses, buildPickGames, buildTeamSchedules, effectiveKickoff } from '../../src/server/cfbd-transform';
+import { buildGameStatuses, buildPickGames, buildTeamSchedules, effectiveKickoff, pickGameRegressions } from '../../src/server/cfbd-transform';
 import { getTeams, getGames, getGamePlayerStats, getRankings, type CfbdGame, type CfbdGamePlayers, type CfbdTeam } from '../../src/server/cfbd';
 import { includedClassifications } from '../../src/server/classifications';
-import { gamesCacheKey, liveStatsCacheKey, playoffCacheKey, schedulesCacheKey, teamsCacheKey } from '../../src/server/cache-keys';
+import { gamesCacheKey, liveStatsCacheKey, playoffCacheKey, playoffCandidateCacheKey, schedulesCacheKey, teamsCacheKey } from '../../src/server/cache-keys';
 import type { CacheRun } from '../../src/server/cache-publication';
 import { readPublishedCache } from '../../src/server/read-published-cache';
-import { readCache, readPlayerIdentities, readSchedulePolicyFacts, refreshCache, type PlayerIdentity } from './cache';
+import { IncompleteSourceError, readCache, readPlayerIdentities, readSchedulePolicyFacts, refreshCache, type PlayerIdentity } from './cache';
 import {
   assertScheduleCompleteness, buildAcceptedLiveStats, refreshWeeks, withoutOutOfScopeStats, withoutOutOfScopeTeams, type AcceptedLiveSnapshot,
 } from './refresh-policy';
 import { isFcsWeek } from '../../src/lib/week-divisions';
 import type { PickGame, PickTeam } from '../../src/lib/game-picks';
-import { deriveSeeds, PLAYOFF_TEAMS } from '../../src/lib/playoff-bracket';
+import { deriveSeeds, observeSeedCandidate, PLAYOFF_TEAMS, type SeedCandidate } from '../../src/lib/playoff-bracket';
 import { logStep } from './runner';
 
 export async function loadGameContext(): Promise<{
@@ -71,6 +71,11 @@ export async function refreshSchedules(run: CacheRun, context?: Awaited<ReturnTy
     refreshCache(gamesCacheKey(SEASON_YEAR), run, async () => {
       const { teams, games } = await load();
       const next = buildPickGames({ teams, games, weekForDate });
+      const accepted = await readPublishedCache<unknown>(gamesCacheKey(SEASON_YEAR));
+      const problems = Array.isArray(accepted.data) ? pickGameRegressions(accepted.data as PickGame[], next) : [];
+      if (problems.length) {
+        throw new IncompleteSourceError(`Game discovery is incomplete; retaining accepted games (${problems.slice(0, 3).join('; ')})`);
+      }
       logStep('pick games candidate', { games: next.length, playoff: next.filter(game => game.playoff).length });
       return next;
     }),
@@ -122,8 +127,21 @@ export async function refreshPlayoff(run: CacheRun) {
     logStep('playoff seeds not derivable from the latest committee ranking', { week: committee?.week.week ?? null });
     return;
   }
+  // Picks are stored against these seeds and they are final once published, so
+  // only a field seen again well after it first appeared is accepted: a poll
+  // that predates the committee's final release would otherwise stick.
+  const candidateKey = playoffCandidateCacheKey(SEASON_YEAR);
+  const stored = SEED_CANDIDATE_SCHEMA.safeParse((await readPublishedCache<unknown>(candidateKey)).data);
+  const observation = observeSeedCandidate(stored.success ? stored.data : null, seeds, new Date());
+  if (observation.changed) await refreshCache(candidateKey, run, async () => observation.candidate);
+  if (!observation.confirmed) {
+    logStep('playoff seeds await confirmation', { firstSeenAt: observation.candidate.firstSeenAt });
+    return;
+  }
   await refreshCache(key, run, async () => seeds);
 }
+
+const SEED_CANDIDATE_SCHEMA: z.ZodType<SeedCandidate> = z.object({ fingerprint: z.string(), firstSeenAt: z.string() });
 
 export async function refreshLiveWeeks(
   run: CacheRun, games: CfbdGame[], now: Date, sweep: boolean, forcedWeek?: number,

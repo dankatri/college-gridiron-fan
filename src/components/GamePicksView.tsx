@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { CheckCircle, Lock, XCircle } from '@phosphor-icons/react';
 import { isGameLocked, weeklyPickGames, winnerSide, type PickGame, type PickSide, type PickTeam } from '@/lib/game-picks';
@@ -55,6 +55,10 @@ export function GamePicksView({ leagueId, week, games, isLoading, error }: GameP
   const now = new Date(useMinuteClock());
   const [picks, setPicks] = useState<Record<string, PickSide> | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  // A game's buttons stay disabled until its save settles, so requests for one
+  // game can never overtake each other and leave the display ahead of the data.
+  const inFlight = useRef(new Set<string>());
+  const [saving, setSaving] = useState<ReadonlySet<string>>(new Set());
   const weekGames = useMemo(() => weeklyPickGames(games, week), [games, week]);
   const playoffCount = useMemo(() => games.filter(game => game.week === week && game.playoff !== null).length, [games, week]);
 
@@ -69,7 +73,9 @@ export function GamePicksView({ leagueId, week, games, isLoading, error }: GameP
   }, [leagueId]);
 
   const choose = async (game: PickGame, side: PickSide) => {
-    if (!picks || isGameLocked(game, new Date())) return;
+    if (!picks || isGameLocked(game, new Date()) || inFlight.current.has(game.id)) return;
+    inFlight.current.add(game.id);
+    setSaving(new Set(inFlight.current));
     const previous = picks[game.id];
     // Tapping the chosen team again clears the pick.
     const next = previous === side ? null : side;
@@ -84,6 +90,9 @@ export function GamePicksView({ leagueId, week, games, isLoading, error }: GameP
     } catch (reason) {
       apply(previous ?? null);
       toast.error(reason instanceof Error ? reason.message : 'Your pick could not be saved');
+    } finally {
+      inFlight.current.delete(game.id);
+      setSaving(new Set(inFlight.current));
     }
   };
 
@@ -137,6 +146,7 @@ export function GamePicksView({ leagueId, week, games, isLoading, error }: GameP
           <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">{label}</h3>
           {dayGames.map(game => {
             const locked = isGameLocked(game, now);
+            const busy = saving.has(game.id);
             const winner = winnerSide(game);
             const mine = picks?.[game.id];
             const resultFor = (side: PickSide) => winner === null ? null : winner === side ? 'correct' : 'wrong';
@@ -146,10 +156,10 @@ export function GamePicksView({ leagueId, week, games, isLoading, error }: GameP
                 <CardContent className="space-y-2 py-3">
                   <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
                     <TeamButton team={game.away} points={started ? game.awayPoints : null} side="away"
-                      selected={mine === 'away'} locked={locked || !picks} result={mine === 'away' ? resultFor('away') : null} onPick={side => void choose(game, side)} />
+                      selected={mine === 'away'} locked={locked || !picks || busy} result={mine === 'away' ? resultFor('away') : null} onPick={side => void choose(game, side)} />
                     <span className="hidden text-sm text-muted-foreground sm:block">{game.neutralSite ? 'vs' : 'at'}</span>
                     <TeamButton team={game.home} points={started ? game.homePoints : null} side="home"
-                      selected={mine === 'home'} locked={locked || !picks} result={mine === 'home' ? resultFor('home') : null} onPick={side => void choose(game, side)} />
+                      selected={mine === 'home'} locked={locked || !picks || busy} result={mine === 'home' ? resultFor('home') : null} onPick={side => void choose(game, side)} />
                   </div>
                   <div className="flex items-center justify-between text-xs text-muted-foreground">
                     <span>
