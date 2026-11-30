@@ -22,9 +22,12 @@ export default async function handler(): Promise<Response> {
     // The version has to change when seeds or lines are published, or clients
     // that already hold the games would discard them.
     // An unknown games version stays unknown, so clients never trust a made-up one.
-    const contentVersion = metadata.contentVersion === null
+    // The same goes for lines: only an absent cache is 'no-lines', and lines of
+    // unknown version make the whole version unknown.
+    const linesVersion = lines.data === null ? 'no-lines' : lines.contentVersion;
+    const contentVersion = metadata.contentVersion === null || linesVersion === null
       ? null
-      : `${metadata.contentVersion}|${seeds ? seeds.map(seed => seed.id).join(',') : 'no-seeds'}|${lines.contentVersion ?? 'no-lines'}`;
+      : `${metadata.contentVersion}|${seeds ? seeds.map(seed => seed.id).join(',') : 'no-seeds'}|${linesVersion}`;
     return new Response(JSON.stringify({ games, seeds, ...metadata, contentVersion }), {
       status: 200,
       headers: {
