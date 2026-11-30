@@ -541,7 +541,12 @@ in `src/lib/game-picks.ts`.
   refresh likewise refuses to replace the accepted `games-{year}` snapshot with
   one that drops a finished or playoff game, and only FBS teams are pickable.
 - **Data.** The schedule refresh also publishes `games-{year}` (all FBS games with
-  notes, no extra CFBD calls), served by `/api/games`. Picks live in the
+  notes, no extra CFBD calls), served by `/api/games`. Each game card also shows
+  the spread (and over/under) from `lines-{year}`, written by `refreshLines`
+  (`npm run refresh:lines`, the `lines` job, or the daily `all` run): two CFBD
+  requests per run (regular and postseason), a DraftKings, ESPN Bet or Bovada
+  line when one is posted, and the last line is kept once a game leaves the feed.
+  `/api/games` merges the lines in; games without a line simply show none. Picks live in the
   `game_picks` and `bracket_picks` tables, which must exist before the endpoints
   are used (`drizzle-kit push`).
 

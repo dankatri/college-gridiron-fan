@@ -1,10 +1,10 @@
 import pLimit from 'p-limit';
 import { z } from 'zod';
 import { SEASON_YEAR, REGULAR_SEASON_LAST_WEEK, weekForDate } from '../../src/lib/season-config';
-import { buildGameStatuses, buildPickGames, buildTeamSchedules, effectiveKickoff, pickGameRegressions } from '../../src/server/cfbd-transform';
-import { getTeams, getGames, getGamePlayerStats, getRankings, type CfbdGame, type CfbdGamePlayers, type CfbdTeam } from '../../src/server/cfbd';
+import { buildGameLines, buildGameStatuses, buildPickGames, buildTeamSchedules, effectiveKickoff, pickGameRegressions } from '../../src/server/cfbd-transform';
+import { getTeams, getGames, getGamePlayerStats, getLines, getRankings, type CfbdGame, type CfbdGamePlayers, type CfbdTeam } from '../../src/server/cfbd';
 import { includedClassifications } from '../../src/server/classifications';
-import { gamesCacheKey, liveStatsCacheKey, playoffCacheKey, playoffCandidateCacheKey, schedulesCacheKey, teamsCacheKey } from '../../src/server/cache-keys';
+import { gamesCacheKey, linesCacheKey, liveStatsCacheKey, playoffCacheKey, playoffCandidateCacheKey, schedulesCacheKey, teamsCacheKey } from '../../src/server/cache-keys';
 import type { CacheRun } from '../../src/server/cache-publication';
 import { readPublishedCache } from '../../src/server/read-published-cache';
 import { IncompleteSourceError, readCache, readPlayerIdentities, readSchedulePolicyFacts, refreshCache, type PlayerIdentity } from './cache';
@@ -12,7 +12,7 @@ import {
   assertScheduleCompleteness, buildAcceptedLiveStats, refreshWeeks, withoutOutOfScopeStats, withoutOutOfScopeTeams, type AcceptedLiveSnapshot,
 } from './refresh-policy';
 import { isFcsWeek } from '../../src/lib/week-divisions';
-import type { PickGame, PickTeam } from '../../src/lib/game-picks';
+import type { GameLine, PickGame, PickTeam } from '../../src/lib/game-picks';
 import { deriveSeeds, observeSeedCandidate, PLAYOFF_TEAMS, type SeedCandidate } from '../../src/lib/playoff-bracket';
 import { logStep } from './runner';
 
@@ -82,6 +82,35 @@ export async function refreshSchedules(run: CacheRun, context?: Awaited<ReturnTy
   ]);
   const failed = results.find(result => result.status === 'rejected');
   if (failed) throw (failed as PromiseRejectedResult).reason;
+}
+
+const LINES_SCHEMA: z.ZodType<Record<string, GameLine>> = z.record(
+  z.string(), z.object({ spread: z.number(), overUnder: z.number().nullable() }),
+);
+
+/**
+ * Betting lines for the games in the accepted `games-{year}` snapshot: two CFBD
+ * requests (regular and postseason) however many games there are. A game that
+ * has left the source's feed, as lines do after kickoff, keeps the last line.
+ */
+export async function refreshLines(run: CacheRun) {
+  const published = await readPublishedCache<PickGame[]>(gamesCacheKey(SEASON_YEAR));
+  const games = Array.isArray(published.data) ? published.data : [];
+  if (!games.length) {
+    logStep('no pick games cached yet; skipping lines');
+    return;
+  }
+  const key = linesCacheKey(SEASON_YEAR);
+  await refreshCache(key, run, async () => {
+    const ids = new Set(games.map(game => game.id));
+    const [regular, postseason] = await Promise.all([getLines(SEASON_YEAR, 'regular'), getLines(SEASON_YEAR, 'postseason')]);
+    const fresh = buildGameLines([...regular, ...postseason], ids);
+    const previous = LINES_SCHEMA.safeParse((await readPublishedCache<unknown>(key)).data);
+    const kept = Object.fromEntries(Object.entries(previous.success ? previous.data : {}).filter(([id]) => ids.has(id)));
+    const next = { ...kept, ...fresh };
+    logStep('lines candidate', { games: ids.size, lines: Object.keys(next).length, fresh: Object.keys(fresh).length });
+    return next;
+  });
 }
 
 const SEED_FIELD_SCHEMA = z.array(z.object({

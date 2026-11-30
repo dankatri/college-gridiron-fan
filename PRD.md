@@ -37,6 +37,7 @@ A specialized fantasy football application for college football that allows user
 - Functionality: Pick the winner of each FBS game instead of players; once the CFP field is set, fill out the full bracket with a predicted championship score as tie-breaker
 - Purpose: Keep the pick'em going through bowl season without a thin player pool
 - Trigger: Week 14 and later
+- Each game card stacks the team logo above its name and shows the point spread and over/under when a line is posted
 - Progression: Choose winners per game (locks at kickoff) → bracket opens when seeds are announced → pick every round → predict final score → locks at first playoff kickoff
 - Success criteria: 1 point per game, 1/2/4/8 per correct bracket pick by round, ties broken by closest final score
 
