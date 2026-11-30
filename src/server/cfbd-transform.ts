@@ -486,7 +486,7 @@ export function playoffRoundFromNotes(notes: string | null | undefined): Playoff
 }
 
 /**
- * The games members pick from week 13 on: every game between two FBS teams in
+ * The games members pick from week 14 on: every game between two FBS teams in
  * the directory, filed by kickoff like schedules are. Games with a team outside
  * the directory (an FBS team's FCS opponent) are left out, as are FCS teams
  * the directory carries when a run covers both divisions: only FBS games are
