@@ -1,10 +1,13 @@
 import { useMemo, useState, useSyncExternalStore } from 'react';
-import { Crown, ShieldCheck, Trophy, Users } from '@phosphor-icons/react';
+import { Crown, ShieldCheck, Target, Trophy, Users } from '@phosphor-icons/react';
 import type { League, LeaderboardEntry } from '@/lib/types';
 import { toLeagueDetail, type LeagueViewCache } from '@/lib/league-view-data';
 import { useResource } from '@/hooks/use-resource';
 import { optionalFeature } from '@/components/optional-feature';
 import { Leaderboard } from '@/components/Leaderboard';
+import { PickStandings } from '@/components/PickStandings';
+import { GAME_PICK_START_WEEK, isGamePickWeek } from '@/lib/game-picks';
+import { weekBoundary } from '@/lib/season-config';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -31,6 +34,9 @@ export function LeagueView({ league, currentWeek, gameFinals, currentUserId, vie
   const standings = useResource(resources.standings, activeTab === 'leaderboard');
   const details = useResource(resources.details, activeTab === 'manage', false);
   const isOwner = league.ownerId === currentUserId;
+  const pickStart = weekBoundary(GAME_PICK_START_WEEK);
+  const showPickStandings = isGamePickWeek(currentWeek) || (pickStart !== undefined && Date.now() >= pickStart.getTime());
+  const tabCount = 2 + (isOwner ? 1 : 0) + (showPickStandings ? 1 : 0);
   const accessError = useSyncExternalStore(resources.observeAccess, resources.getAccessError, resources.getAccessError);
   const entries = useMemo<LeaderboardEntry[]>(() => (standings.data ?? []).map(entry => {
     const points = Object.values(entry.weeklyPoints);
@@ -73,8 +79,9 @@ export function LeagueView({ league, currentWeek, gameFinals, currentUserId, vie
         </CardContent></Card>
       ) : (
         <Tabs value={activeTab} onValueChange={setActiveTab}>
-          <TabsList className={`grid w-full ${isOwner ? 'grid-cols-3' : 'grid-cols-2'}`}>
+          <TabsList className={`grid w-full ${tabCount === 4 ? 'grid-cols-4' : tabCount === 3 ? 'grid-cols-3' : 'grid-cols-2'}`}>
             <TabsTrigger value="leaderboard" aria-label="Leaderboard"><Trophy size={16} /><span className="hidden sm:inline">Leaderboard</span></TabsTrigger>
+            {showPickStandings && <TabsTrigger value="picks" aria-label="Game picks standings"><Target size={16} /><span className="hidden sm:inline">Game Picks</span></TabsTrigger>}
             <TabsTrigger value="manage" aria-label="Manage league"><Users size={16} /><span className="hidden sm:inline">Manage</span></TabsTrigger>
             {isOwner && <TabsTrigger value="admin" aria-label="League admin"><ShieldCheck size={16} /><span className="hidden sm:inline">Admin</span></TabsTrigger>}
           </TabsList>
@@ -99,6 +106,10 @@ export function LeagueView({ league, currentWeek, gameFinals, currentUserId, vie
               <Card><CardContent role="status" className="py-8 text-muted-foreground">Loading standings...</CardContent></Card>
             )}
           </TabsContent>
+
+          {showPickStandings && <TabsContent value="picks" className="mt-6">
+            <PickStandings leagueId={league.id} />
+          </TabsContent>}
 
           <TabsContent value="manage" className="mt-6 space-y-3">
             {details.error && (

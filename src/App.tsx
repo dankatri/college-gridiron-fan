@@ -6,6 +6,7 @@ import { getLiveResource } from '@/lib/live-data';
 import { seasonStatsResource } from '@/lib/season-stats-data';
 import { SEASON_YEAR, weekBoundary } from '@/lib/season-config';
 import { isPlayerEligibleForWeek, isFcsWeek } from '@/lib/week-divisions';
+import { isGamePickWeek } from '@/lib/game-picks';
 import { useSeasonTheme } from '@/hooks/use-season-theme';
 import { HalloweenDecorations } from '@/components/HalloweenDecorations';
 import { JackOLantern } from '@/components/icons/JackOLantern';
@@ -66,6 +67,7 @@ const EMPTY_LEAGUES: ApiLeagueSummary[] = [];
 
 const LiveScoringDashboard = optionalFeature('Live Scoring', () => import('@/components/LiveScoringDashboard').then(module => ({ default: module.LiveScoringDashboard })));
 const LeagueDashboard = optionalFeature('Leagues', () => import('@/components/LeagueDashboard').then(module => ({ default: module.LeagueDashboard })));
+const GamePicksPanel = optionalFeature('Game Picks', () => import('@/components/GamePicksPanel').then(module => ({ default: module.GamePicksPanel })));
 const ScheduleOverview = optionalFeature('Schedule', () => import('@/components/ScheduleOverview').then(module => ({ default: module.ScheduleOverview })));
 
 type ApiLineup = {
@@ -141,6 +143,7 @@ function App() {
   const showWeekActuals = weekHasStarted;
   const weekName = `Week ${currentWeek}`;
   const isHalloweenWeek = isFcsWeek(currentWeek);
+  const isPickWeek = isGamePickWeek(currentWeek);
   const availablePlayersHeading = isHalloweenWeek ? (
     <span className="inline-flex items-center gap-1.5">
       Available Players
@@ -607,6 +610,14 @@ function App() {
                   </div>
                 );
               }
+              if (isPickWeek) {
+                return (
+                  <div className="flex flex-wrap items-center justify-center gap-2 text-sm text-green-600 bg-green-50 border border-green-200 rounded-lg p-2">
+                    <Trophy size={16} />
+                    Week {currentWeek}: pick the winner of each game - each game locks at kickoff
+                  </div>
+                );
+              }
               if (weekLocks.isComplete) {
                 return (
                   <div className="flex flex-wrap items-center justify-center gap-2 text-sm text-orange-600 bg-orange-50 border border-orange-200 rounded-lg p-2">
@@ -644,9 +655,9 @@ function App() {
 
         <Tabs value={activeTab} onValueChange={(value) => setActiveTab(value as 'lineup' | 'schedule' | 'scoring' | 'leagues')}>
           <TabsList className="grid w-full grid-cols-4">
-            <TabsTrigger value="lineup" aria-label="Set Lineup" className="flex items-center gap-1 sm:gap-2">
+            <TabsTrigger value="lineup" aria-label={isPickWeek ? 'Game Picks' : 'Set Lineup'} className="flex items-center gap-1 sm:gap-2">
               <Users size={16} />
-              <span className="hidden sm:inline">Set Lineup</span>
+              <span className="hidden sm:inline">{isPickWeek ? 'Game Picks' : 'Set Lineup'}</span>
             </TabsTrigger>
             <TabsTrigger value="schedule" aria-label="Schedule" className="flex items-center gap-1 sm:gap-2">
               <Calendar size={16} />
@@ -697,6 +708,10 @@ function App() {
                   </CardContent>
                 </Card>
 
+                {isPickWeek ? (
+                  currentLeagueId && <GamePicksPanel leagueId={currentLeagueId} week={currentWeek} />
+                ) : (
+                <>
                 <div className="md:hidden space-y-4">
                   <ByeWeekAlert lineup={currentLineup} currentWeek={currentWeek} />
                   <DivisionEligibilityAlert lineup={currentLineup} currentWeek={currentWeek} />
@@ -946,6 +961,8 @@ function App() {
                     </Card>
                   </div>
                 </div>
+                </>
+                )}
               </div>
             )}
           </TabsContent>

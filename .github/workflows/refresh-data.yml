@@ -39,7 +39,7 @@ on:
       job:
         description: Which refresh to run
         type: choice
-        options: [all, projections, players, schedules, live, gameday]
+        options: [all, projections, players, schedules, live, gameday, playoff]
         default: all
       force:
         description: Re-fetch projection stats even if already cached
@@ -98,7 +98,7 @@ jobs:
           if [ -z "$job" ]; then
             if [ "$SCHEDULE_EXPR" = "15 7 * * *" ]; then job=all; else job=gameday; fi
           fi
-          case "$job" in all|projections|players|schedules|live|gameday) ;; *) exit 1 ;; esac
+          case "$job" in all|projections|players|schedules|live|gameday|playoff) ;; *) exit 1 ;; esac
           echo "job=$job" >> "$GITHUB_OUTPUT"
 
       - name: Refresh projection stats
@@ -121,6 +121,10 @@ jobs:
       - name: Refresh schedules
         if: ${{ !cancelled() && (steps.scope.outputs.job == 'all' || steps.scope.outputs.job == 'schedules') }}
         run: npm run refresh:schedules
+
+      - name: Refresh playoff seeds
+        if: ${{ !cancelled() && (steps.scope.outputs.job == 'all' || steps.scope.outputs.job == 'playoff') }}
+        run: npm run refresh:playoff
 
       - name: Refresh live scoring
         if: ${{ !cancelled() && (steps.scope.outputs.job == 'all' || steps.scope.outputs.job == 'live') }}

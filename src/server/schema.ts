@@ -136,3 +136,45 @@ export const lineupAuditLog = pgTable('lineup_audit_log', {
   wasLocked: integer('was_locked').notNull().default(0),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 });
+
+/** One winner pick per member per game, from week 13 on. */
+export const gamePicks = pgTable(
+  'game_picks',
+  {
+    leagueId: uuid('league_id')
+      .notNull()
+      .references(() => leagues.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    season: integer('season').notNull(),
+    gameId: text('game_id').notNull(),
+    week: integer('week').notNull(),
+    pick: text('pick').$type<'home' | 'away'>().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => ({
+    pk: primaryKey({ columns: [table.leagueId, table.userId, table.season, table.gameId] }),
+  }),
+);
+
+/** A member's playoff bracket: picks are slot id -> seed, plus the tie-breaker. */
+export const bracketPicks = pgTable(
+  'bracket_picks',
+  {
+    leagueId: uuid('league_id')
+      .notNull()
+      .references(() => leagues.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    season: integer('season').notNull(),
+    picks: jsonb('picks').$type<Record<string, number>>().notNull(),
+    finalWinnerScore: integer('final_winner_score'),
+    finalLoserScore: integer('final_loser_score'),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => ({
+    pk: primaryKey({ columns: [table.leagueId, table.userId, table.season] }),
+  }),
+);

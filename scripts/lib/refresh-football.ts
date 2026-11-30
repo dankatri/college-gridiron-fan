@@ -1,10 +1,10 @@
 import pLimit from 'p-limit';
 import { z } from 'zod';
 import { SEASON_YEAR, REGULAR_SEASON_LAST_WEEK, weekForDate } from '../../src/lib/season-config';
-import { buildGameStatuses, buildTeamSchedules, effectiveKickoff } from '../../src/server/cfbd-transform';
-import { getTeams, getGames, getGamePlayerStats, type CfbdGame, type CfbdGamePlayers, type CfbdTeam } from '../../src/server/cfbd';
+import { buildGameStatuses, buildPickGames, buildTeamSchedules, effectiveKickoff } from '../../src/server/cfbd-transform';
+import { getTeams, getGames, getGamePlayerStats, getRankings, type CfbdGame, type CfbdGamePlayers, type CfbdTeam } from '../../src/server/cfbd';
 import { includedClassifications } from '../../src/server/classifications';
-import { liveStatsCacheKey, schedulesCacheKey, teamsCacheKey } from '../../src/server/cache-keys';
+import { gamesCacheKey, liveStatsCacheKey, playoffCacheKey, schedulesCacheKey, teamsCacheKey } from '../../src/server/cache-keys';
 import type { CacheRun } from '../../src/server/cache-publication';
 import { readPublishedCache } from '../../src/server/read-published-cache';
 import { readCache, readPlayerIdentities, readSchedulePolicyFacts, refreshCache, type PlayerIdentity } from './cache';
@@ -12,6 +12,8 @@ import {
   assertScheduleCompleteness, buildAcceptedLiveStats, refreshWeeks, withoutOutOfScopeStats, withoutOutOfScopeTeams, type AcceptedLiveSnapshot,
 } from './refresh-policy';
 import { isFcsWeek } from '../../src/lib/week-divisions';
+import type { PickGame, PickTeam } from '../../src/lib/game-picks';
+import { deriveSeeds, PLAYOFF_TEAMS } from '../../src/lib/playoff-bracket';
 import { logStep } from './runner';
 
 export async function loadGameContext(): Promise<{
@@ -53,14 +55,74 @@ export async function loadGameContext(): Promise<{
 
 export async function refreshSchedules(run: CacheRun, context?: Awaited<ReturnType<typeof loadGameContext>>) {
   const key = schedulesCacheKey(SEASON_YEAR);
-  await refreshCache(key, run, async () => {
-    const { teams, games, outOfScopeTeamIds } = context ?? await loadGameContext();
-    const previous = withoutOutOfScopeTeams(await readSchedulePolicyFacts(SEASON_YEAR), outOfScopeTeamIds);
-    const next = buildTeamSchedules({ teams, games, weekForDate, regularSeasonLastWeek: REGULAR_SEASON_LAST_WEEK });
-    assertScheduleCompleteness(previous, next);
-    logStep('schedule candidate', { teams: next.length, sourceGames: games.length });
-    return next;
-  });
+  let loading = context ? Promise.resolve(context) : undefined;
+  const load = () => (loading ??= loadGameContext());
+  // The pick'em games come from the same discovery, so they cost no extra CFBD
+  // requests, and a failure in one publication must not suppress the other.
+  const results = await Promise.allSettled([
+    refreshCache(key, run, async () => {
+      const { teams, games, outOfScopeTeamIds } = await load();
+      const previous = withoutOutOfScopeTeams(await readSchedulePolicyFacts(SEASON_YEAR), outOfScopeTeamIds);
+      const next = buildTeamSchedules({ teams, games, weekForDate, regularSeasonLastWeek: REGULAR_SEASON_LAST_WEEK });
+      assertScheduleCompleteness(previous, next);
+      logStep('schedule candidate', { teams: next.length, sourceGames: games.length });
+      return next;
+    }),
+    refreshCache(gamesCacheKey(SEASON_YEAR), run, async () => {
+      const { teams, games } = await load();
+      const next = buildPickGames({ teams, games, weekForDate });
+      logStep('pick games candidate', { games: next.length, playoff: next.filter(game => game.playoff).length });
+      return next;
+    }),
+  ]);
+  const failed = results.find(result => result.status === 'rejected');
+  if (failed) throw (failed as PromiseRejectedResult).reason;
+}
+
+const SEED_FIELD_SCHEMA = z.array(z.object({
+  seed: z.number(), id: z.string(), name: z.string(), logo: z.string().nullable(),
+})).length(PLAYOFF_TEAMS);
+
+/**
+ * Publishes the 12 playoff seeds once they can be established.
+ *
+ * Nothing is fetched until the four first-round games are on the schedule, and
+ * once seeds are published they are final, so this costs one CFBD request per
+ * run only during the few days the field is announced.
+ */
+export async function refreshPlayoff(run: CacheRun) {
+  const key = playoffCacheKey(SEASON_YEAR);
+  const existing = await readPublishedCache<unknown>(key);
+  if (SEED_FIELD_SCHEMA.safeParse(existing.data).success) {
+    logStep('playoff seeds already published');
+    return;
+  }
+  const published = await readPublishedCache<PickGame[]>(gamesCacheKey(SEASON_YEAR));
+  const games = Array.isArray(published.data) ? published.data : [];
+  const firstRound = games.filter(game => game.playoff === 'first-round');
+  if (firstRound.length !== 4) {
+    logStep('playoff first round not scheduled yet', { firstRoundGames: firstRound.length });
+    return;
+  }
+  const teams = new Map<string, PickTeam>();
+  for (const game of games) {
+    teams.set(game.home.id, game.home);
+    teams.set(game.away.id, game.away);
+  }
+  const weeks = await getRankings(SEASON_YEAR);
+  const committee = weeks
+    .map(week => ({ week, poll: week.polls.find(poll => poll.poll === 'Playoff Committee Rankings') }))
+    .filter((entry): entry is { week: typeof entry.week; poll: NonNullable<typeof entry.poll> } => !!entry.poll)
+    .sort((a, b) => Number(b.week.seasonType === 'postseason') - Number(a.week.seasonType === 'postseason') || b.week.week - a.week.week)[0];
+  const ranking = (committee?.poll.ranks ?? [])
+    .filter(entry => entry.teamId !== null)
+    .map(entry => ({ rank: entry.rank, teamId: String(entry.teamId) }));
+  const seeds = deriveSeeds(ranking, firstRound, teams);
+  if (!seeds) {
+    logStep('playoff seeds not derivable from the latest committee ranking', { week: committee?.week.week ?? null });
+    return;
+  }
+  await refreshCache(key, run, async () => seeds);
 }
 
 export async function refreshLiveWeeks(
