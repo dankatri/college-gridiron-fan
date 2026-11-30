@@ -505,10 +505,10 @@ are the previous completed season's actual numbers** and live box scores are
 empty. League management, passkeys and account recovery return `501` rather than
 faking success.
 
-## Game picks and the playoff bracket (week 13 onward)
+## Game picks and the playoff bracket (week 14 onward)
 
-From week 13 the lineup builder is replaced by a **Game Picks** tab; players
-are no longer picked. Week 13 and later are controlled by `GAME_PICK_START_WEEK`
+From week 14 the lineup builder is replaced by a **Game Picks** tab; players
+are no longer picked. Week 14 and later are controlled by `GAME_PICK_START_WEEK`
 in `src/lib/game-picks.ts`.
 
 - **Weekly games.** Each week lists every FBS-vs-FBS game that is not a College

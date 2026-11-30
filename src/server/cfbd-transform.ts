@@ -486,7 +486,7 @@ export function playoffRoundFromNotes(notes: string | null | undefined): Playoff
 }
 
 /**
- * The games members pick from week 13 on: every game between two FBS teams in
+ * The games members pick from week 14 on: every game between two FBS teams in
  * the directory, filed by kickoff like schedules are. Games with a team outside
  * the directory (an FBS team's FCS opponent) are left out, as are FCS teams
  * the directory carries when a run covers both divisions: only FBS games are
@@ -532,6 +532,8 @@ export function pickGameRegressions(previous: readonly PickGame[], next: readonl
   const nextById = new Map(next.map(game => [game.id, game]));
   const problems: string[] = [];
   for (const game of previous) {
+    // Games filed before the cutoff are no longer discovered, so they cannot regress.
+    if (game.week < GAME_PICK_START_WEEK) continue;
     if (!game.completed && game.playoff === null) continue;
     const candidate = nextById.get(game.id);
     if (!candidate) problems.push(`game ${game.id} (${game.away.name} at ${game.home.name}) is missing`);

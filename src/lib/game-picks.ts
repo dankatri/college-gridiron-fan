@@ -1,10 +1,10 @@
 /**
- * From week 13 the pick'em is about games, not players: members choose the
+ * From week 14 the pick'em is about games, not players: members choose the
  * winner of each game. Playoff games are not part of the weekly list; they are
  * picked once, up front, as a bracket (see playoff-bracket.ts).
  */
 
-export const GAME_PICK_START_WEEK = 13;
+export const GAME_PICK_START_WEEK = 14;
 
 export type PlayoffRound = 'first-round' | 'quarterfinal' | 'semifinal' | 'final';
 export type PickSide = 'home' | 'away';

@@ -15,14 +15,14 @@ import {
 
 const team = (id: string): PickTeam => ({ id, name: `Team ${id}`, logo: null });
 const game = (overrides: Partial<PickGame> & { id: string }): PickGame => ({
-  week: 13, kickoff: '2026-11-28T17:00:00.000Z', kickoffTbd: false, home: team('1'), away: team('2'),
+  week: 14, kickoff: '2026-12-05T17:00:00.000Z', kickoffTbd: false, home: team('1'), away: team('2'),
   homePoints: null, awayPoints: null, completed: false, neutralSite: false, playoff: null, ...overrides,
 });
 const seeds: PlayoffSeed[] = Array.from({ length: 12 }, (_, index) => ({ seed: index + 1, ...team(String(index + 1)) }));
 
-test('picking games starts in week 13 and not before', () => {
-  assert.equal(isGamePickWeek(12), false);
-  assert.equal(isGamePickWeek(13), true);
+test('picking games starts in week 14 and not before', () => {
+  assert.equal(isGamePickWeek(13), false);
+  assert.equal(isGamePickWeek(14), true);
   assert.equal(isGamePickWeek(18), true);
 });
 
@@ -31,8 +31,8 @@ test('the weekly list is that week\'s non-playoff games in kickoff order', () =>
     game({ id: 'late', kickoff: '2026-11-28T23:00:00.000Z' }),
     game({ id: 'early', kickoff: '2026-11-28T16:00:00.000Z' }),
     game({ id: 'cfp', playoff: 'first-round' }),
-    game({ id: 'other-week', week: 14 }),
-  ], 13);
+    game({ id: 'other-week', week: 15 }),
+  ], 14);
   assert.deepEqual(list.map(item => item.id), ['early', 'late']);
 });
 
@@ -210,6 +210,13 @@ test('a game list that loses a final, a playoff game or a result is not publisha
   assert.deepEqual(pickGameRegressions(accepted, [accepted[0], accepted[1]]), []);
 });
 
+test('finished games from before the pick cutoff do not block publication', () => {
+  const rivalry = game({ id: 'rivalry', week: 13, completed: true, homePoints: 7, awayPoints: 3 });
+  const kept = game({ id: 'kept', completed: true, homePoints: 1, awayPoints: 0 });
+  assert.deepEqual(pickGameRegressions([rivalry, kept], [kept]), []);
+  assert.equal(pickGameRegressions([rivalry, kept], []).length, 1);
+});
+
 test('seeds need a second sighting, unchanged, after the confirmation window', () => {
   const field = [{ id: 'a' }, { id: 'b' }];
   const t0 = new Date('2026-12-07T08:00:00.000Z');
@@ -239,7 +246,7 @@ test('only FBS teams are pickable even when the directory carries FCS teams', ()
   const picks = buildPickGames({
     teams: [cfbdTeam(1, 'fbs'), cfbdTeam(2, 'fbs'), cfbdTeam(3, 'fcs')],
     games: [cfbdGame(10, 1, 2), cfbdGame(11, 1, 3), cfbdGame(12, 3, 3)],
-    weekForDate: () => 13,
+    weekForDate: () => 14,
   });
   assert.deepEqual(picks.map(item => item.id), ['10']);
 });
