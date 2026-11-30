@@ -13,3 +13,5 @@ export const liveStatsCacheKey = (year: number, week: number) => `live-stats-${y
 export const gamesCacheKey = (year: number) => `games-${year}`;
 /** The 12 playoff seeds, written once the committee's final field is known. */
 export const playoffCacheKey = (year: number) => `playoff-${year}`;
+/** Seeds seen but not yet confirmed by a second, later observation. */
+export const playoffCandidateCacheKey = (year: number) => `playoff-candidate-${year}`;

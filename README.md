@@ -534,6 +534,12 @@ in `src/lib/game-picks.ts`.
   ranked teams in committee order. Seeds are published only if the first-round
   games reproduce 5v12, 6v11, 7v10 and 8v9 with the higher seed at home; once
   published they are final. The 12-team straight-seeded format is assumed for 2026.
+  Picks are stored against seed numbers, so a field is only published once the
+  identical seed order has been seen again at least 12 hours after it first
+  appeared (`playoff-candidate-{year}`); a poll older than the committee's final
+  release therefore restarts the wait instead of becoming permanent. The games
+  refresh likewise refuses to replace the accepted `games-{year}` snapshot with
+  one that drops a finished or playoff game, and only FBS teams are pickable.
 - **Data.** The schedule refresh also publishes `games-{year}` (all FBS games with
   notes, no extra CFBD calls), served by `/api/games`. Picks live in the
   `game_picks` and `bracket_picks` tables, which must exist before the endpoints

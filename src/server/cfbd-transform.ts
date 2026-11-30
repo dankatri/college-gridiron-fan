@@ -486,17 +486,19 @@ export function playoffRoundFromNotes(notes: string | null | undefined): Playoff
 }
 
 /**
- * The games members pick from week 13 on: every game between two teams in the
- * directory, filed by kickoff like schedules are. Games with a team outside the
- * directory (an FBS team's FCS opponent) are left out, since those teams have
- * no name or logo to show and nobody is picking them.
+ * The games members pick from week 13 on: every game between two FBS teams in
+ * the directory, filed by kickoff like schedules are. Games with a team outside
+ * the directory (an FBS team's FCS opponent) are left out, as are FCS teams
+ * the directory carries when a run covers both divisions: only FBS games are
+ * picked, whichever divisions the refresh fetched.
  */
 export function buildPickGames(options: {
   teams: CfbdTeam[];
   games: CfbdGame[];
   weekForDate: (date: Date) => number | null;
 }): PickGame[] {
-  const teamsById = new Map(options.teams.map(team => [team.id, team]));
+  const isFbs = (team: CfbdTeam) => !team.classification || team.classification.toLowerCase() === 'fbs';
+  const teamsById = new Map(options.teams.filter(isFbs).map(team => [team.id, team]));
   const toTeam = (team: CfbdTeam): PickTeam => ({ id: String(team.id), name: team.school, logo: pickLogo(team) ?? null });
   const picks: PickGame[] = [];
   for (const game of options.games) {
@@ -518,4 +520,22 @@ export function buildPickGames(options: {
     });
   }
   return picks.sort((a, b) => a.kickoff.localeCompare(b.kickoff) || a.id.localeCompare(b.id));
+}
+
+/**
+ * Ways a freshly discovered game list is worse than the accepted one. Finished
+ * games and playoff games must never vanish and a final must stay final, or
+ * awarded points disappear and the bracket lock could move later. Empty when
+ * the candidate is safe to publish.
+ */
+export function pickGameRegressions(previous: readonly PickGame[], next: readonly PickGame[]): string[] {
+  const nextById = new Map(next.map(game => [game.id, game]));
+  const problems: string[] = [];
+  for (const game of previous) {
+    if (!game.completed && game.playoff === null) continue;
+    const candidate = nextById.get(game.id);
+    if (!candidate) problems.push(`game ${game.id} (${game.away.name} at ${game.home.name}) is missing`);
+    else if (game.completed && !candidate.completed) problems.push(`game ${game.id} is no longer final`);
+  }
+  return problems;
 }

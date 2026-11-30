@@ -4,8 +4,11 @@ import {
   isGameLocked, isGamePickWeek, scoreGamePicks, toFacts, weeklyPickGames, winnerSide, type PickGame, type PickTeam,
 } from '../src/lib/game-picks';
 import { computePickStandings } from '../src/server/pick-standings';
+import { buildPickGames, pickGameRegressions } from '../src/server/cfbd-transform';
+import type { CfbdGame, CfbdTeam } from '../src/server/cfbd';
 import {
   bracketLockTime, BRACKET_SLOTS, deriveSeeds, finalScoreDistance, isBracketComplete, MAX_BRACKET_POINTS,
+  observeSeedCandidate, SEED_CONFIRMATION_MS,
   playoffResults, pruneBracketPicks, scoreBracket, slotMatchup, validateBracketPicks, validateFinalScore,
   type BracketPicks, type PlayoffSeed,
 } from '../src/lib/playoff-bracket';
@@ -185,4 +188,57 @@ test('standings add game points to bracket points and break ties on the final-sc
     games: [cfp('f', 'final', 1, 2, 27, 21)].map(toFacts), seeds,
   });
   assert.deepEqual(tied.map(entry => [entry.userId, entry.rank]), [['bob', 1], ['ann', 2], ['cy', 3]]);
+});
+
+test('null bracket values are dropped so the stored picks always parse back', () => {
+  const result = validateBracketPicks({ 'r1-0': null, 'r1-1': 6 });
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.picks, { 'r1-1': 6 });
+});
+
+test('a game list that loses a final, a playoff game or a result is not publishable', () => {
+  const accepted = [
+    game({ id: 'done', completed: true, homePoints: 3, awayPoints: 0 }),
+    game({ id: 'cfp', playoff: 'first-round' }),
+    game({ id: 'plain' }),
+  ];
+  assert.deepEqual(pickGameRegressions(accepted, accepted), []);
+  assert.deepEqual(pickGameRegressions(accepted, [accepted[2]]).length, 2);
+  assert.equal(pickGameRegressions(accepted, [{ ...accepted[0], completed: false }, accepted[1]]).length, 1);
+  // A scheduled game that simply disappears (cancelled) does not block publication.
+  assert.deepEqual(pickGameRegressions(accepted, [accepted[0], accepted[1]]), []);
+});
+
+test('seeds need a second sighting, unchanged, after the confirmation window', () => {
+  const field = [{ id: 'a' }, { id: 'b' }];
+  const t0 = new Date('2026-12-07T08:00:00.000Z');
+  const first = observeSeedCandidate(null, field, t0);
+  assert.equal(first.confirmed, false);
+  assert.equal(first.changed, true);
+
+  const soon = observeSeedCandidate(first.candidate, field, new Date(t0.getTime() + SEED_CONFIRMATION_MS - 1));
+  assert.equal(soon.confirmed, false);
+  assert.equal(soon.changed, false);
+
+  const later = observeSeedCandidate(first.candidate, field, new Date(t0.getTime() + SEED_CONFIRMATION_MS));
+  assert.equal(later.confirmed, true);
+
+  // A different order (an earlier poll was replaced) restarts the clock.
+  const reordered = observeSeedCandidate(first.candidate, [...field].reverse(), new Date(t0.getTime() + SEED_CONFIRMATION_MS * 2));
+  assert.equal(reordered.confirmed, false);
+  assert.equal(reordered.changed, true);
+});
+
+test('only FBS teams are pickable even when the directory carries FCS teams', () => {
+  const cfbdTeam = (id: number, classification: string) => ({ id, school: `School ${id}`, classification, logos: [] }) as unknown as CfbdTeam;
+  const cfbdGame = (id: number, homeId: number, awayId: number) => ({
+    id, homeId, awayId, startDate: '2026-11-28T17:00:00.000Z', startTimeTBD: false, completed: false,
+    homePoints: null, awayPoints: null, neutralSite: false, notes: null,
+  }) as unknown as CfbdGame;
+  const picks = buildPickGames({
+    teams: [cfbdTeam(1, 'fbs'), cfbdTeam(2, 'fbs'), cfbdTeam(3, 'fcs')],
+    games: [cfbdGame(10, 1, 2), cfbdGame(11, 1, 3), cfbdGame(12, 3, 3)],
+    weekForDate: () => 13,
+  });
+  assert.deepEqual(picks.map(item => item.id), ['10']);
 });

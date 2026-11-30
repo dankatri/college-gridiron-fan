@@ -51,7 +51,7 @@ export default async function handler(request: Request): Promise<Response> {
     }
 
     const values = {
-      leagueId, userId: user.id, season: SEASON_YEAR, picks: parsed.data.picks as Record<string, number>,
+      leagueId, userId: user.id, season: SEASON_YEAR, picks: validation.picks as Record<string, number>,
       finalWinnerScore: finalScore?.winnerScore ?? null, finalLoserScore: finalScore?.loserScore ?? null,
     };
     await db.insert(bracketPicks).values(values).onConflictDoUpdate({
