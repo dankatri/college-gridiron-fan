@@ -28,6 +28,7 @@
     "refresh:schedules": "tsx scripts/refresh-schedules.ts",
     "refresh:live": "tsx scripts/refresh-live.ts",
     "refresh:playoff": "tsx scripts/refresh-playoff.ts",
+    "refresh:lines": "tsx scripts/refresh-lines.ts",
     "refresh:gameday": "tsx scripts/refresh-gameday.ts",
     "audit:usage": "tsx scripts/audit-usage.ts",
     "measure:build": "tsx scripts/measure-build.ts"

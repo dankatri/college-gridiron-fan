@@ -13,6 +13,7 @@ const gamesPayload = z.object({
     home: team, away: team, homePoints: z.number().nullable(), awayPoints: z.number().nullable(),
     completed: z.boolean(), neutralSite: z.boolean(),
     playoff: z.enum(['first-round', 'quarterfinal', 'semifinal', 'final']).nullable(),
+    line: z.object({ spread: z.number(), overUnder: z.number().nullable() }).nullish(),
   })),
   seeds: z.array(team.extend({ seed: z.number().int() })).nullable(),
 }).merge(sourceMetadataFields);

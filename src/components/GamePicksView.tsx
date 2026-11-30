@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { CheckCircle, Lock, XCircle } from '@phosphor-icons/react';
-import { isGameLocked, weeklyPickGames, winnerSide, type PickGame, type PickSide, type PickTeam } from '@/lib/game-picks';
+import { isGameLocked, spreadLabel, weeklyPickGames, winnerSide, type PickGame, type PickSide, type PickTeam } from '@/lib/game-picks';
 import { fetchGamePicks, saveGamePick } from '@/lib/pick-api';
 import { useMinuteClock } from '@/hooks/use-minute-clock';
 import { Badge } from '@/components/ui/badge';
@@ -19,8 +19,8 @@ interface GamePicksViewProps {
 const dayLabel = (kickoff: string) =>
   new Date(kickoff).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
 
-function TeamButton({ team, points, side, selected, locked, result, onPick }: {
-  team: PickTeam; points: number | null; side: PickSide; selected: boolean; locked: boolean;
+function TeamButton({ team, points, spread, side, selected, locked, result, onPick }: {
+  team: PickTeam; points: number | null; spread: string | null; side: PickSide; selected: boolean; locked: boolean;
   result: 'correct' | 'wrong' | null; onPick: (side: PickSide) => void;
 }) {
   return (
@@ -31,7 +31,7 @@ function TeamButton({ team, points, side, selected, locked, result, onPick }: {
       disabled={locked}
       onClick={() => onPick(side)}
       className={cn(
-        'flex flex-1 items-center gap-2 rounded-md border px-3 py-2 text-left transition-colors',
+        'relative flex min-h-36 min-w-0 flex-1 flex-col items-center justify-center gap-2 rounded-md border px-2 py-4 text-center transition-colors',
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
         selected ? 'border-primary bg-primary/10 font-semibold' : 'border-border',
         !locked && !selected && 'hover:bg-muted',
@@ -40,13 +40,14 @@ function TeamButton({ team, points, side, selected, locked, result, onPick }: {
         selected && result === 'wrong' && 'border-red-500 bg-red-50 text-red-900',
       )}
     >
+      {selected && result === 'correct' && <CheckCircle size={18} weight="fill" className="absolute right-2 top-2 text-green-600" aria-label="Correct" />}
+      {selected && result === 'wrong' && <XCircle size={18} weight="fill" className="absolute right-2 top-2 text-red-500" aria-label="Incorrect" />}
       {team.logo
-        ? <img src={team.logo} alt="" className="h-6 w-6 shrink-0 object-contain" loading="lazy" />
-        : <span className="h-6 w-6 shrink-0 rounded bg-muted" aria-hidden="true" />}
-      <span className="min-w-0 flex-1 truncate">{team.name}</span>
-      {points !== null && <span className="tabular-nums text-sm text-muted-foreground">{points}</span>}
-      {selected && result === 'correct' && <CheckCircle size={18} weight="fill" className="shrink-0 text-green-600" aria-label="Correct" />}
-      {selected && result === 'wrong' && <XCircle size={18} weight="fill" className="shrink-0 text-red-500" aria-label="Incorrect" />}
+        ? <img src={team.logo} alt="" className="h-14 w-14 shrink-0 object-contain" loading="lazy" />
+        : <span className="h-14 w-14 shrink-0 rounded bg-muted" aria-hidden="true" />}
+      <span className="w-full text-balance break-words text-sm leading-tight sm:text-base">{team.name}</span>
+      {points !== null && <span className="text-xl font-semibold tabular-nums">{points}</span>}
+      {spread !== null && <span className="rounded bg-muted px-1.5 py-0.5 text-xs font-medium tabular-nums text-muted-foreground" aria-label={`Spread ${spread}`}>{spread}</span>}
     </button>
   );
 }
@@ -154,11 +155,11 @@ export function GamePicksView({ leagueId, week, games, isLoading, error }: GameP
             return (
               <Card key={game.id}>
                 <CardContent className="space-y-2 py-3">
-                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                    <TeamButton team={game.away} points={started ? game.awayPoints : null} side="away"
+                  <div className="flex items-stretch gap-2">
+                    <TeamButton team={game.away} points={started ? game.awayPoints : null} spread={spreadLabel(game.line, 'away')} side="away"
                       selected={mine === 'away'} locked={locked || !picks || busy} result={mine === 'away' ? resultFor('away') : null} onPick={side => void choose(game, side)} />
-                    <span className="hidden text-sm text-muted-foreground sm:block">{game.neutralSite ? 'vs' : 'at'}</span>
-                    <TeamButton team={game.home} points={started ? game.homePoints : null} side="home"
+                    <span className="flex items-center text-sm text-muted-foreground">{game.neutralSite ? 'vs' : 'at'}</span>
+                    <TeamButton team={game.home} points={started ? game.homePoints : null} spread={spreadLabel(game.line, 'home')} side="home"
                       selected={mine === 'home'} locked={locked || !picks || busy} result={mine === 'home' ? resultFor('home') : null} onPick={side => void choose(game, side)} />
                   </div>
                   <div className="flex items-center justify-between text-xs text-muted-foreground">
@@ -167,6 +168,7 @@ export function GamePicksView({ leagueId, week, games, isLoading, error }: GameP
                         : game.kickoffTbd ? 'Time TBD'
                           : new Date(game.kickoff).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}
                     </span>
+                    {game.line?.overUnder != null && <span>O/U {game.line.overUnder}</span>}
                     {locked && !game.completed && <span className="flex items-center gap-1"><Lock size={12} /> Locked{!mine && ' - no pick'}</span>}
                     {game.completed && !mine && <span>No pick</span>}
                   </div>

@@ -9,10 +9,11 @@
 import type { GameStatus, Player, PlayerStats, TeamSchedule, WeeklyGame } from '../lib/types';
 import { SCORING_RULES } from '../lib/types';
 import { isClassification } from '../lib/classification';
-import { GAME_PICK_START_WEEK, type PickGame, type PickTeam, type PlayoffRound } from '../lib/game-picks';
+import { GAME_PICK_START_WEEK, type GameLine, type PickGame, type PickTeam, type PlayoffRound } from '../lib/game-picks';
 import type { Classification } from '../lib/classification';
 import type {
   CfbdGame,
+  CfbdGameLines,
   CfbdGamePlayers,
   CfbdRosterPlayer,
   CfbdSeasonStat,
@@ -520,6 +521,28 @@ export function buildPickGames(options: {
     });
   }
   return picks.sort((a, b) => a.kickoff.localeCompare(b.kickoff) || a.id.localeCompare(b.id));
+}
+
+const LINE_PROVIDERS = ['DraftKings', 'ESPN Bet', 'Bovada'];
+
+/**
+ * One line per game, keeping only the games asked for. A preferred sportsbook
+ * wins when it has posted a spread; otherwise the first provider that has.
+ */
+export function buildGameLines(rows: readonly CfbdGameLines[], gameIds: ReadonlySet<string>): Record<string, GameLine> {
+  const result: Record<string, GameLine> = {};
+  for (const row of rows) {
+    const id = String(row.id);
+    if (!gameIds.has(id)) continue;
+    const priced = row.lines.filter(line => typeof line.spread === 'number' && Number.isFinite(line.spread));
+    const chosen = LINE_PROVIDERS.map(name => priced.find(line => line.provider === name)).find(Boolean) ?? priced[0];
+    if (!chosen) continue;
+    result[id] = {
+      spread: chosen.spread as number,
+      overUnder: typeof chosen.overUnder === 'number' && Number.isFinite(chosen.overUnder) ? chosen.overUnder : null,
+    };
+  }
+  return result;
 }
 
 /**

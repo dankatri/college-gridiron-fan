@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  isGameLocked, isGamePickWeek, scoreGamePicks, toFacts, weeklyPickGames, winnerSide, type PickGame, type PickTeam,
+  isGameLocked, isGamePickWeek, scoreGamePicks, spreadLabel, toFacts, weeklyPickGames, winnerSide, type PickGame, type PickTeam,
 } from '../src/lib/game-picks';
 import { computePickStandings } from '../src/server/pick-standings';
-import { buildPickGames, pickGameRegressions } from '../src/server/cfbd-transform';
-import type { CfbdGame, CfbdTeam } from '../src/server/cfbd';
+import { buildGameLines, buildPickGames, pickGameRegressions } from '../src/server/cfbd-transform';
+import type { CfbdGame, CfbdGameLines, CfbdTeam } from '../src/server/cfbd';
 import {
   bracketLockTime, BRACKET_SLOTS, deriveSeeds, finalScoreDistance, isBracketComplete, MAX_BRACKET_POINTS,
   observeSeedCandidate, SEED_CONFIRMATION_MS,
@@ -249,4 +249,23 @@ test('only FBS teams are pickable even when the directory carries FCS teams', ()
     weekForDate: () => 14,
   });
   assert.deepEqual(picks.map(item => item.id), ['10']);
+});
+
+test('a spread reads from each team side and a pick-em is PK', () => {
+  const line = { spread: -7.5, overUnder: 52 };
+  assert.equal(spreadLabel(line, 'home'), '-7.5');
+  assert.equal(spreadLabel(line, 'away'), '+7.5');
+  assert.equal(spreadLabel({ spread: 0, overUnder: null }, 'away'), 'PK');
+  assert.equal(spreadLabel(null, 'home'), null);
+});
+
+test('one line is kept per wanted game, preferring a known sportsbook', () => {
+  const row = (id: number, lines: CfbdGameLines['lines']): CfbdGameLines => ({ id, lines });
+  const lines = buildGameLines([
+    row(1, [{ provider: 'Other', spread: -3, overUnder: 40 }, { provider: 'DraftKings', spread: -3.5, overUnder: 41.5 }]),
+    row(2, [{ provider: 'Other', spread: null, overUnder: 50 }, { provider: 'Another', spread: 2, overUnder: null }]),
+    row(3, [{ provider: 'DraftKings', spread: null, overUnder: 44 }]),
+    row(4, [{ provider: 'DraftKings', spread: -1, overUnder: 40 }]),
+  ], new Set(['1', '2', '3']));
+  assert.deepEqual(lines, { '1': { spread: -3.5, overUnder: 41.5 }, '2': { spread: 2, overUnder: null } });
 });

@@ -15,6 +15,12 @@ export interface PickTeam {
   logo: string | null;
 }
 
+/** Betting line from the home team's side: negative means the home team is favoured. */
+export interface GameLine {
+  spread: number;
+  overUnder: number | null;
+}
+
 /** One FBS-vs-FBS game as published in the `games-{year}` cache. */
 export interface PickGame {
   id: string;
@@ -28,6 +34,8 @@ export interface PickGame {
   completed: boolean;
   neutralSite: boolean;
   playoff: PlayoffRound | null;
+  /** Attached by /api/games from the `lines-{year}` cache; absent until a line is posted. */
+  line?: GameLine | null;
 }
 
 /** What the server needs to lock and score picks, without names or logos. */
@@ -41,6 +49,14 @@ export const toFacts = (game: PickGame): PickGameFacts => ({
   homePoints: game.homePoints, awayPoints: game.awayPoints, playoff: game.playoff,
   homeId: game.home.id, awayId: game.away.id,
 });
+
+/** A team's side of the spread, e.g. "-7.5", "+7.5" or "PK"; null when there is no line. */
+export function spreadLabel(line: GameLine | null | undefined, side: PickSide): string | null {
+  if (!line) return null;
+  const value = side === 'home' ? line.spread : -line.spread;
+  if (value === 0) return 'PK';
+  return `${value > 0 ? '+' : '-'}${Math.abs(value)}`;
+}
 
 export const isGamePickWeek = (week: number) => week >= GAME_PICK_START_WEEK;
 

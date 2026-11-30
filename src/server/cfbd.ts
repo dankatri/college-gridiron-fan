@@ -44,6 +44,16 @@ export type CfbdSeasonStat = {
   stat: string;
 };
 
+export type CfbdGameLines = {
+  id: number;
+  lines: Array<{
+    provider: string;
+    /** Home team's spread: negative when the home team is favoured. */
+    spread: number | null;
+    overUnder: number | null;
+  }>;
+};
+
 export type CfbdGame = {
   id: number;
   season: number;
@@ -226,6 +236,10 @@ export type CfbdRankingWeek = {
 
 /** Every poll for the year in one request; callers pick the poll and week. */
 export const getRankings = (year: number) => cfbdFetch<CfbdRankingWeek[]>('/rankings', { year });
+
+/** Betting lines for every game of one season type, in a single request. */
+export const getLines = (year: number, seasonType: 'regular' | 'postseason') =>
+  cfbdFetch<CfbdGameLines[]>('/lines', { year, seasonType });
 
 export const getCalendar = (year: number) => cfbdFetch<CfbdCalendarWeek[]>('/calendar', { year });
 
