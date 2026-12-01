@@ -30,10 +30,8 @@ on:
     - cron: '*/30 20-23 * 1,8-12 0'
     - cron: '*/30 0-2,23 * 1,8-12 1'
     # Safety discovery still runs off-window to pick up moved games and box
-    # scores the source published late. Once a day rather than every 6 hours
-    # while the Free CollegeFootballData key (1,000 calls/month) covers
-    # November; restore `7 */6` when the Tier 1 key is back on Dec 1.
-    - cron: '7 19 * 1,8-12 *'
+    # scores the source published late.
+    - cron: '7 */6 * 1,8-12 *'
   workflow_dispatch:
     inputs:
       job:
@@ -142,4 +140,4 @@ jobs:
         if: ${{ !cancelled() && steps.scope.outputs.job == 'gameday' }}
         run: npm run refresh:gameday
         env:
-          DISCOVERY_SWEEP: ${{ (github.event_name == 'workflow_dispatch' || github.event.schedule == '7 19 * 1,8-12 *') && '1' || '' }}
+          DISCOVERY_SWEEP: ${{ (github.event_name == 'workflow_dispatch' || github.event.schedule == '7 */6 * 1,8-12 *') && '1' || '' }}
