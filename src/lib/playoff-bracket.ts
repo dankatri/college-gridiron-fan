@@ -216,13 +216,14 @@ export interface RankingEntry {
 
 /**
  * Works out seeds 1-12 from the committee ranking and the announced first-round
- * games. The ranking alone cannot say who is in the field (conference-champion
- * rules reshuffle it), and the games alone cannot order the byes, so the two
- * are cross-checked: the field is the eight first-round teams plus the four
- * best-ranked teams outside them, seeded in ranking order, and the result is
- * only accepted if it reproduces the real first-round pairings with the higher
- * seed at home. Anything else returns null rather than publishing a bracket
- * members would fill in against the wrong matchups.
+ * games. The ranking alone cannot say who is in the field (automatic qualifiers
+ * can be unranked), and the games alone cannot order the byes, so the two are
+ * cross-checked: the field is the eight first-round teams plus the four
+ * best-ranked teams outside them. Ranked teams establish the order; each
+ * higher first-round seed's announced opponent establishes its paired lower
+ * seed. The result is only accepted if it reproduces the real first-round
+ * pairings with the higher seed at home. Anything else returns null rather
+ * than publishing a bracket members would fill in against the wrong matchups.
  */
 export function deriveSeeds(
   ranking: readonly RankingEntry[],
@@ -236,11 +237,25 @@ export function deriveSeeds(
   const byes = ordered.filter(entry => !firstRoundIds.has(entry.teamId)).slice(0, 4);
   if (byes.length !== 4) return null;
   const field = new Set([...firstRoundIds, ...byes.map(entry => entry.teamId)]);
-  const rankOf = new Map(ordered.map(entry => [entry.teamId, entry.rank]));
-  if ([...field].some(id => !rankOf.has(id) || !teams.has(id))) return null;
+  if ([...field].some(id => !teams.has(id))) return null;
 
-  const seeded = [...field].sort((a, b) => rankOf.get(a)! - rankOf.get(b)!);
-  const seeds = seeded.map((id, index) => ({ seed: index + 1, ...teams.get(id)! }));
+  const rankedFirstRound = ordered.filter(entry => firstRoundIds.has(entry.teamId));
+  const higherSeeds = rankedFirstRound.slice(0, 4);
+  if (higherSeeds.length !== 4) return null;
+
+  const seedByTeam = new Map(byes.map((entry, index) => [entry.teamId, index + 1]));
+  higherSeeds.forEach((entry, index) => seedByTeam.set(entry.teamId, index + 5));
+  for (const [index, entry] of higherSeeds.entries()) {
+    const game = firstRoundGames.find(item => item.home.id === entry.teamId || item.away.id === entry.teamId);
+    if (!game) return null;
+    const opponentId = game.home.id === entry.teamId ? game.away.id : game.home.id;
+    if (seedByTeam.has(opponentId)) return null;
+    seedByTeam.set(opponentId, 12 - index);
+  }
+  if (seedByTeam.size !== PLAYOFF_TEAMS) return null;
+
+  const seeds = [...seedByTeam].map(([id, seed]) => ({ seed, ...teams.get(id)! }))
+    .sort((a, b) => a.seed - b.seed);
   const seedOf = new Map(seeds.map(entry => [entry.id, entry.seed]));
   const matches = FIRST_ROUND_PAIRS.every(([high, low]) => firstRoundGames.some(game =>
     seedOf.get(game.home.id) === high && seedOf.get(game.away.id) === low));
