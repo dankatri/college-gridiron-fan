@@ -160,6 +160,7 @@ test('an unranked automatic qualifier fills the remaining lower seed from the pu
 });
 
 test('seeds are withheld when the ranking contradicts the first-round pairings', () => {
+  assert.equal(deriveSeeds(rankingFor([1, 2, 3, 5, 4, 6, 7, 8, 9, 10, 11, 12]), firstRound, names), null);
   assert.equal(deriveSeeds(rankingFor([1, 2, 3, 4, 5, 6, 7, 9, 8, 10, 11, 12]), firstRound, names), null);
   assert.equal(deriveSeeds(rankingFor([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]), firstRound.slice(0, 3), names), null);
 });

@@ -234,8 +234,8 @@ export function deriveSeeds(
   const firstRoundIds = new Set(firstRoundGames.flatMap(game => [game.home.id, game.away.id]));
   if (firstRoundIds.size !== 8) return null;
   const ordered = [...ranking].sort((a, b) => a.rank - b.rank);
-  const byes = ordered.filter(entry => !firstRoundIds.has(entry.teamId)).slice(0, 4);
-  if (byes.length !== 4) return null;
+  const byes = ordered.slice(0, 4);
+  if (byes.length !== 4 || byes.some(entry => firstRoundIds.has(entry.teamId))) return null;
   const field = new Set([...firstRoundIds, ...byes.map(entry => entry.teamId)]);
   if ([...field].some(id => !teams.has(id))) return null;
 
