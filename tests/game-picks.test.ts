@@ -150,10 +150,19 @@ test('seeds come from the committee order once it agrees with the announced firs
   assert.deepEqual(derived?.map(item => item.id), ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12']);
 });
 
+test('an unranked automatic qualifier fills the remaining lower seed from the published matchups', () => {
+  const rankedField = rankingFor([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+  const derived = deriveSeeds(rankedField, firstRound, names);
+  assert.deepEqual(derived?.map(item => [item.seed, item.id]), [
+    [1, '1'], [2, '2'], [3, '3'], [4, '4'], [5, '5'], [6, '6'],
+    [7, '7'], [8, '8'], [9, '9'], [10, '10'], [11, '11'], [12, '12'],
+  ]);
+});
+
 test('seeds are withheld when the ranking contradicts the first-round pairings', () => {
+  assert.equal(deriveSeeds(rankingFor([1, 2, 3, 5, 4, 6, 7, 8, 9, 10, 11, 12]), firstRound, names), null);
   assert.equal(deriveSeeds(rankingFor([1, 2, 3, 4, 5, 6, 7, 9, 8, 10, 11, 12]), firstRound, names), null);
   assert.equal(deriveSeeds(rankingFor([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]), firstRound.slice(0, 3), names), null);
-  assert.equal(deriveSeeds(rankingFor([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]), firstRound, names), null);
 });
 
 test('standings add game points to bracket points and break ties on the final-score guess', () => {

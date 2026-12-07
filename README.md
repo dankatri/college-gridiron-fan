@@ -531,7 +531,9 @@ in `src/lib/game-picks.ts`.
   of the Refresh data workflow) waits until the four first-round games appear in
   the cached `games-{year}` snapshot, then makes one CFBD rankings call, takes the
   latest committee poll, and seeds the 8 first-round teams plus the 4 best other
-  ranked teams in committee order. Seeds are published only if the first-round
+  ranked teams. Rankings establish the byes and higher first-round seeds; the
+  published matchups place their opponents into the lower seeds, including any
+  unranked automatic qualifiers. Seeds are published only if the first-round
   games reproduce 5v12, 6v11, 7v10 and 8v9 with the higher seed at home; once
   published they are final. The 12-team straight-seeded format is assumed for 2026.
   Picks are stored against seed numbers, so a field is only published once the
