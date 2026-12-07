@@ -116,6 +116,7 @@ export async function refreshLines(run: CacheRun) {
 const SEED_FIELD_SCHEMA = z.array(z.object({
   seed: z.number(), id: z.string(), name: z.string(), logo: z.string().nullable(),
 })).length(PLAYOFF_TEAMS);
+const PLAYOFF_TEAM_SCHEMA = z.object({ id: z.string(), school: z.string(), logo: z.string().nullable() });
 
 /**
  * Publishes the 12 playoff seeds once they can be established.
@@ -151,6 +152,18 @@ export async function refreshPlayoff(run: CacheRun) {
   const ranking = (committee?.poll.ranks ?? [])
     .filter(entry => entry.teamId !== null)
     .map(entry => ({ rank: entry.rank, teamId: String(entry.teamId) }));
+  const missingByes = new Set(ranking.sort((a, b) => a.rank - b.rank).slice(0, 4)
+    .map(entry => entry.teamId).filter(id => !teams.has(id)));
+  if (missingByes.size > 0) {
+    const directory = await readPublishedCache<unknown>(teamsCacheKey(SEASON_YEAR));
+    for (const row of Array.isArray(directory.data) ? directory.data : []) {
+      const team = PLAYOFF_TEAM_SCHEMA.safeParse(row);
+      if (team.success && missingByes.has(team.data.id)) {
+        const { id, school, logo } = team.data;
+        teams.set(id, { id, name: school, logo });
+      }
+    }
+  }
   const seeds = deriveSeeds(ranking, firstRound, teams);
   if (!seeds) {
     logStep('playoff seeds not derivable from the latest committee ranking', { week: committee?.week.week ?? null });
