@@ -60,6 +60,10 @@ export function spreadLabel(line: GameLine | null | undefined, side: PickSide): 
 
 export const isGamePickWeek = (week: number) => week >= GAME_PICK_START_WEEK;
 
+export const postseasonPickGames = (games: readonly PickGame[]) =>
+  games.filter(game => isGamePickWeek(game.week) && game.playoff === null)
+    .sort((a, b) => a.kickoff.localeCompare(b.kickoff) || a.id.localeCompare(b.id));
+
 /** Games a member picks one by one; playoff games belong to the bracket. */
 export const weeklyPickGames = (games: readonly PickGame[], week: number) =>
   games

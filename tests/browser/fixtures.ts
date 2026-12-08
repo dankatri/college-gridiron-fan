@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import type { Player } from '../../src/lib/types';
+import type { BracketPicks, FinalScore, PlayoffSeed } from '../../src/lib/playoff-bracket';
 import { SEASON_STAT_FIELDS, seasonPlayerStatsSchema, type SeasonPlayerStats, type SeasonStatsPayload } from '../../src/lib/season-stats';
 
 export function actualStats(playerId: string, overrides: Partial<SeasonPlayerStats> = {}): SeasonPlayerStats {
@@ -75,6 +76,7 @@ export async function mockApp(page: Page) {
     seasonStats: SeasonStatsPayload;
     leagues: typeof league[];
     games: unknown[]; gamePicks: Record<string, 'home' | 'away'>;
+    seeds: PlayoffSeed[] | null; bracket: { picks: BracketPicks; finalScore: FinalScore | null };
     playerPool: Player[]; lineups: typeof lineup[]; usage: Array<{ playerId: string; timesUsed: number }>;
   } = {
     currentUser: user,
@@ -82,6 +84,7 @@ export async function mockApp(page: Page) {
     leagues: [structuredClone(league)],
     schedulesFail: false, liveFail: false, liveRefreshing: false, seasonFail: false, playerPool: players,
     liveStatsMissing: false, livePendingTeams: null, games: [], gamePicks: {},
+    seeds: null, bracket: { picks: {}, finalScore: null },
     seasonStats: {
       season: 2026, updatedAt: now, availableWeeks: [0, 1], missingWeeks: [],
       stats: live.stats.map(({ week: _week, lastUpdated: _lastUpdated, ...stats }) => stats),
@@ -106,7 +109,7 @@ export async function mockApp(page: Page) {
     }
     if (url.pathname === '/api/leagues') return respond({ leagues: state.leagues });
     if (url.pathname === '/api/players') return respond({ players: state.playerPool, updatedAt: now });
-    if (url.pathname === '/api/games') return respond({ games: state.games, seeds: null, updatedAt: now });
+    if (url.pathname === '/api/games') return respond({ games: state.games, seeds: state.seeds, updatedAt: now });
     if (url.pathname.endsWith('/game-picks')) {
       if (request.method() === 'PUT') {
         for (const { gameId, pick } of request.postDataJSON().picks) {
@@ -117,7 +120,13 @@ export async function mockApp(page: Page) {
       }
       return respond({ picks: Object.entries(state.gamePicks).map(([gameId, pick]) => ({ gameId, week: 14, pick })) });
     }
-    if (url.pathname.endsWith('/bracket')) return respond({ picks: {}, finalScore: null });
+    if (url.pathname.endsWith('/bracket')) {
+      if (request.method() === 'PUT') {
+        state.bracket = request.postDataJSON();
+        return respond({ saved: true });
+      }
+      return respond(state.bracket);
+    }
     if (url.pathname.endsWith('/pick-standings')) return respond({ standings: [] });
     if (url.pathname === '/api/teams') return respond({ teams: schedules.map(team => ({ school: team.teamName, conference: team.conference })), updatedAt: now });
     if (url.pathname === '/api/season-stats') return respond(

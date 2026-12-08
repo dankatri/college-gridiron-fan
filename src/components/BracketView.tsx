@@ -4,7 +4,7 @@ import { CheckCircle, Lock, XCircle } from '@phosphor-icons/react';
 import { toFacts, type PickGame, type PlayoffRound } from '@/lib/game-picks';
 import {
   BRACKET_SLOTS, bracketLockTime, isBracketComplete, MAX_BRACKET_POINTS, playoffResults, pruneBracketPicks,
-  ROUND_LABELS, ROUND_POINTS, slotMatchup, validateFinalScore, type BracketPicks, type BracketSlot, type PlayoffSeed,
+  ROUND_LABELS, ROUND_POINTS, slotMatchup, validateFinalScore, type BracketPicks, type BracketSlot, type PlayoffSeed, type SlotId,
 } from '@/lib/playoff-bracket';
 import { fetchBracket, saveBracket } from '@/lib/pick-api';
 import { useMinuteClock } from '@/hooks/use-minute-clock';
@@ -23,11 +23,19 @@ interface BracketViewProps {
 
 const ROUNDS: PlayoffRound[] = ['first-round', 'quarterfinal', 'semifinal', 'final'];
 
-function SeedButton({ seed, selected, disabled, result, onClick }: {
-  seed: PlayoffSeed | null; selected: boolean; disabled: boolean; result: 'correct' | 'wrong' | 'pending' | null; onClick: () => void;
+// Center each later matchup between its feeder games on the eight-row board.
+const MATCHUP_ROWS: Record<SlotId, number> = {
+  'r1-3': 1, 'r1-0': 3, 'r1-2': 5, 'r1-1': 7,
+  'qf-0': 1, 'qf-1': 3, 'qf-2': 5, 'qf-3': 7,
+  'sf-0': 2, 'sf-1': 6, final: 4,
+};
+const BOARD_SLOTS = [...BRACKET_SLOTS].sort((a, b) => MATCHUP_ROWS[a.id] - MATCHUP_ROWS[b.id]);
+
+function SeedButton({ seed, placeholder, selected, disabled, result, onClick }: {
+  seed: PlayoffSeed | null; placeholder?: string; selected: boolean; disabled: boolean; result: 'correct' | 'wrong' | 'pending' | null; onClick: () => void;
 }) {
   if (!seed) {
-    return <div className="flex flex-1 items-center rounded-md border border-dashed px-3 py-2 text-sm text-muted-foreground">Winner of earlier round</div>;
+    return <div className="flex h-11 items-center gap-2 px-2 text-xs text-muted-foreground"><span aria-hidden="true">–</span>{placeholder}</div>;
   }
   return (
     <button
@@ -37,13 +45,13 @@ function SeedButton({ seed, selected, disabled, result, onClick }: {
       disabled={disabled}
       onClick={onClick}
       className={cn(
-        'flex flex-1 items-center gap-2 rounded-md border px-3 py-2 text-left transition-colors',
-        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-        selected ? 'border-primary bg-primary/10 font-semibold' : 'border-border',
+        'flex h-11 w-full items-center gap-2 px-2 text-left text-sm transition-colors',
+        'focus-visible:relative focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+        selected ? 'bg-primary/15 font-semibold' : '',
         !disabled && !selected && 'hover:bg-muted',
         disabled && 'cursor-default',
-        selected && result === 'correct' && 'border-green-600 bg-green-50 text-green-900',
-        selected && result === 'wrong' && 'border-red-500 bg-red-50 text-red-900',
+        selected && result === 'correct' && 'bg-green-50 text-green-900',
+        selected && result === 'wrong' && 'bg-red-50 text-red-900',
       )}
     >
       <span className="w-5 shrink-0 text-center text-xs tabular-nums text-muted-foreground">{seed.seed}</span>
@@ -53,6 +61,7 @@ function SeedButton({ seed, selected, disabled, result, onClick }: {
       <span className="min-w-0 flex-1 truncate">{seed.name}</span>
       {selected && result === 'correct' && <CheckCircle size={18} weight="fill" className="shrink-0 text-green-600" aria-label="Correct" />}
       {selected && result === 'wrong' && <XCircle size={18} weight="fill" className="shrink-0 text-red-500" aria-label="Incorrect" />}
+      {selected && (result === null || result === 'pending') && <CheckCircle size={16} weight="fill" className="shrink-0 text-primary" aria-hidden="true" />}
     </button>
   );
 }
@@ -164,34 +173,62 @@ export function BracketView({ leagueId, seeds, games }: BracketViewProps) {
 
       {loadError && <Card><CardContent className="py-4" role="alert">{loadError}</CardContent></Card>}
 
-      {ROUNDS.map(round => (
-        <section key={round} aria-label={ROUND_LABELS[round]} className="space-y-2">
-          <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
-            {ROUND_LABELS[round]} <span className="font-normal normal-case">· {ROUND_POINTS[round]} pt{ROUND_POINTS[round] === 1 ? '' : 's'} each</span>
-          </h3>
-          {BRACKET_SLOTS.filter(slot => slot.round === round).map(slot => {
-            const [a, b] = slotMatchup(slot, picks);
-            const seedA = a === null ? null : seedByNumber.get(a) ?? null;
-            const seedB = b === null ? null : seedByNumber.get(b) ?? null;
-            return (
-              <Card key={slot.id}>
-                <CardContent className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center">
-                  {[[a, seedA], [b, seedB]].map(([number, seed], index) => (
-                    <SeedButton
-                      key={index}
-                      seed={seed as PlayoffSeed | null}
-                      selected={number !== null && picks[slot.id] === number}
-                      disabled={readOnly || seed === null}
-                      result={locked && number !== null && picks[slot.id] === number ? resultFor(slot, number as number) : null}
-                      onClick={() => choose(slot, number as number)}
-                    />
-                  ))}
-                </CardContent>
-              </Card>
-            );
-          })}
-        </section>
-      ))}
+      <p className="text-xs text-muted-foreground lg:hidden">Scroll sideways to follow your picks through each round.</p>
+      <div role="region" aria-label="Tournament bracket" tabIndex={0}
+        className="overflow-x-auto rounded-xl border bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        <div className="grid min-w-[51rem] grid-cols-[1fr_2rem_1fr_2rem_1fr_2rem_1fr] p-3 sm:p-4">
+          {ROUNDS.map((round, index) => (
+            <section key={round} aria-label={ROUND_LABELS[round]} className="row-start-1 min-w-0"
+              style={{ gridColumn: index * 2 + 1 }}>
+              <h3 className="flex h-14 flex-col justify-center border-b border-border text-xs font-bold uppercase tracking-wider">
+                {ROUND_LABELS[round]}
+                <span className="font-medium normal-case tracking-normal text-muted-foreground">{ROUND_POINTS[round]} {ROUND_POINTS[round] === 1 ? 'point' : 'points'} each</span>
+              </h3>
+              <div className="grid grid-rows-[repeat(8,3.75rem)]">
+                {BOARD_SLOTS.filter(slot => slot.round === round).map((slot, matchupIndex) => {
+                  const label = round === 'final' ? ROUND_LABELS.final : `${ROUND_LABELS[round]} matchup ${matchupIndex + 1}`;
+                  return (
+                    <div key={slot.id} role="group" aria-label={label} className={cn(
+                      'self-center divide-y overflow-hidden rounded-lg border border-border bg-card shadow-sm',
+                      round === 'final' && 'border-primary/60 ring-1 ring-primary/20',
+                    )} style={{ gridRow: `${MATCHUP_ROWS[slot.id]} / span 2` }}>
+                      {slotMatchup(slot, picks).map((number, side) => {
+                        const source = side === 0 ? slot.a : slot.b;
+                        const feeder = 'winnerOf' in source ? BOARD_SLOTS.find(item => item.id === source.winnerOf) : null;
+                        const feederIndex = feeder ? BOARD_SLOTS.filter(item => item.round === feeder.round).indexOf(feeder) : -1;
+                        const selected = number !== null && picks[slot.id] === number;
+                        return <SeedButton key={side}
+                          seed={number === null ? null : seedByNumber.get(number) ?? null}
+                          placeholder={feeder ? `Winner of ${ROUND_LABELS[feeder.round]} ${feederIndex + 1}` : undefined}
+                          selected={selected} disabled={readOnly}
+                          result={locked && selected ? resultFor(slot, number) : null}
+                          onClick={() => { if (number !== null) choose(slot, number); }} />;
+                      })}
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          ))}
+          {ROUNDS.slice(1).map((round, index) => (
+            <svg key={round} aria-hidden="true" viewBox="0 0 32 8" preserveAspectRatio="none"
+              className="pointer-events-none row-start-1 mt-14 h-[30rem] w-full"
+              style={{ gridColumn: index * 2 + 2 }}>
+              {BOARD_SLOTS.filter(slot => slot.round === round).map(slot => {
+                const center = MATCHUP_ROWS[slot.id];
+                const feeders = [slot.a, slot.b].flatMap(source => 'winnerOf' in source ? [source.winnerOf] : []);
+                return <g key={slot.id} fill="none" strokeWidth="1.5">
+                  {feeders.map(id => <path key={id}
+                    d={`M0 ${MATCHUP_ROWS[id]} H16 V${center}`}
+                    vectorEffect="non-scaling-stroke" className={picks[id] === undefined ? 'stroke-muted-foreground/50' : 'stroke-primary'} />)}
+                  <path d={`M16 ${center} H32`} vectorEffect="non-scaling-stroke"
+                    className={feeders.some(id => picks[id] !== undefined) ? 'stroke-primary' : 'stroke-muted-foreground/50'} />
+                </g>;
+              })}
+            </svg>
+          ))}
+        </div>
+      </div>
 
       <Card>
         <CardHeader className="pb-2"><CardTitle className="text-lg">Tie-breaker: national championship score</CardTitle></CardHeader>
