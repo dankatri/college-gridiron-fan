@@ -609,6 +609,9 @@ function App() {
               onClick={() => { setPostseasonView('games'); setActiveTab('lineup'); }}>
               Bowls/Post Season
             </Button>
+            {!isPickWeek && postseasonView !== null && activeTab === 'lineup' && (
+              <Button variant="outline" onClick={() => setPostseasonView(null)}>Back to lineup</Button>
+            )}
           </div>
           <WeekNavigation currentWeek={currentWeek} onWeekChange={week => { setCurrentWeek(week); setPostseasonView(null); }} gameFinals={weekLocks.gameFinals} />
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">

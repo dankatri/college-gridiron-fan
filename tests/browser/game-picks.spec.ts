@@ -110,6 +110,10 @@ test('Bowls/Post Season groups non-CFP games from every postseason week', async 
   await page.getByRole('button', { name: 'Playoff bracket', exact: true }).click();
   await page.getByRole('button', { name: 'Bowls/Post Season', exact: true }).click();
   await expect(late).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Back to lineup', exact: true }).click();
+  await expect(page.getByRole('tab', { name: 'Set Lineup', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tab', { name: 'W1', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await page.getByRole('button', { name: 'Bowls/Post Season', exact: true }).click();
   await page.getByRole('tab', { name: 'W2', exact: true }).click();
   await expect(page.getByRole('tab', { name: 'Set Lineup', exact: true })).toBeVisible();
   expect(app.errors).toEqual([]);
