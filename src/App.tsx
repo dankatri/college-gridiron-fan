@@ -86,6 +86,7 @@ function App() {
   const [currentLineup, setCurrentLineup] = useState<LineupSlot[]>(createEmptyLineup());
   const [selectedPosition, setSelectedPosition] = useState<'QB' | 'RB' | 'WR'>('QB');
   const [activeTab, setActiveTab] = useState<'lineup' | 'schedule' | 'scoring' | 'leagues'>('lineup');
+  const [postseasonView, setPostseasonView] = useState<'games' | 'bracket' | null>(null);
   const [savedLineupRows, setSavedLineupRows] = useState<ApiLineup[]>([]);
   const [playerUsage, setPlayerUsage] = useState<PlayerUsage[]>([]);
   const [leagueList, setLeagueList] = useState<{ userId: string | null; data: ApiLeagueSummary[] }>({ userId: null, data: [] });
@@ -144,6 +145,7 @@ function App() {
   const weekName = `Week ${currentWeek}`;
   const isHalloweenWeek = isFcsWeek(currentWeek);
   const isPickWeek = isGamePickWeek(currentWeek);
+  const showingPicks = isPickWeek || postseasonView !== null;
   const availablePlayersHeading = isHalloweenWeek ? (
     <span className="inline-flex items-center gap-1.5">
       Available Players
@@ -596,9 +598,31 @@ function App() {
         </div>
 
         <div className="space-y-2">
-          <WeekNavigation currentWeek={currentWeek} onWeekChange={setCurrentWeek} gameFinals={weekLocks.gameFinals} />
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Postseason picks">
+            <Button variant={postseasonView === 'bracket' && activeTab === 'lineup' ? 'default' : 'outline'}
+              aria-pressed={postseasonView === 'bracket' && activeTab === 'lineup'}
+              onClick={() => { setPostseasonView('bracket'); setActiveTab('lineup'); }}>
+              <Trophy size={18} /> Playoff bracket
+            </Button>
+            <Button variant={showingPicks && postseasonView !== 'bracket' && activeTab === 'lineup' ? 'default' : 'outline'}
+              aria-pressed={showingPicks && postseasonView !== 'bracket' && activeTab === 'lineup'}
+              onClick={() => { setPostseasonView('games'); setActiveTab('lineup'); }}>
+              Bowls/Post Season
+            </Button>
+          </div>
+          <WeekNavigation currentWeek={currentWeek} onWeekChange={week => { setCurrentWeek(week); setPostseasonView(null); }} gameFinals={weekLocks.gameFinals} />
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             {(() => {
+              if (showingPicks) {
+                return (
+                  <div className="flex flex-wrap items-center justify-center gap-2 text-sm text-green-600 bg-green-50 border border-green-200 rounded-lg p-2">
+                    <Trophy size={16} />
+                    {postseasonView === 'bracket'
+                      ? 'Pick your playoff bracket - locks at the first CFP kickoff'
+                      : 'Bowls/Post Season: pick the winner of each non-CFP game - each game locks at kickoff'}
+                  </div>
+                );
+              }
               const seasonStart = weekBoundary(1)!;
               const now = new Date();
               if (now < seasonStart) {
@@ -607,14 +631,6 @@ function App() {
                   <div className="flex flex-wrap items-center justify-center gap-2 text-sm text-blue-600 bg-blue-50 border border-blue-200 rounded-lg p-2">
                     <Trophy size={16} />
                     {SEASON_YEAR} season starts in {daysUntil} days — set your Week 1 lineup now!
-                  </div>
-                );
-              }
-              if (isPickWeek) {
-                return (
-                  <div className="flex flex-wrap items-center justify-center gap-2 text-sm text-green-600 bg-green-50 border border-green-200 rounded-lg p-2">
-                    <Trophy size={16} />
-                    Week {currentWeek}: pick the winner of each game - each game locks at kickoff
                   </div>
                 );
               }
@@ -655,9 +671,9 @@ function App() {
 
         <Tabs value={activeTab} onValueChange={(value) => setActiveTab(value as 'lineup' | 'schedule' | 'scoring' | 'leagues')}>
           <TabsList className="grid w-full grid-cols-4">
-            <TabsTrigger value="lineup" aria-label={isPickWeek ? 'Game Picks' : 'Set Lineup'} className="flex items-center gap-1 sm:gap-2">
+            <TabsTrigger value="lineup" aria-label={showingPicks ? 'Game Picks' : 'Set Lineup'} className="flex items-center gap-1 sm:gap-2">
               <Users size={16} />
-              <span className="hidden sm:inline">{isPickWeek ? 'Game Picks' : 'Set Lineup'}</span>
+              <span className="hidden sm:inline">{showingPicks ? 'Game Picks' : 'Set Lineup'}</span>
             </TabsTrigger>
             <TabsTrigger value="schedule" aria-label="Schedule" className="flex items-center gap-1 sm:gap-2">
               <Calendar size={16} />
@@ -708,8 +724,8 @@ function App() {
                   </CardContent>
                 </Card>
 
-                {isPickWeek ? (
-                  currentLeagueId && <GamePicksPanel leagueId={currentLeagueId} week={currentWeek} />
+                {showingPicks ? (
+                  currentLeagueId && <GamePicksPanel leagueId={currentLeagueId} view={postseasonView ?? 'games'} />
                 ) : (
                 <>
                 <div className="md:hidden space-y-4">

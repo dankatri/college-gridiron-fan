@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { CheckCircle, Lock, XCircle } from '@phosphor-icons/react';
-import { isGameLocked, spreadLabel, weeklyPickGames, winnerSide, type PickGame, type PickSide, type PickTeam } from '@/lib/game-picks';
+import { isGameLocked, postseasonPickGames, spreadLabel, winnerSide, type PickGame, type PickSide, type PickTeam } from '@/lib/game-picks';
 import { fetchGamePicks, saveGamePick } from '@/lib/pick-api';
 import { useMinuteClock } from '@/hooks/use-minute-clock';
 import { Badge } from '@/components/ui/badge';
@@ -10,7 +10,6 @@ import { cn } from '@/lib/utils';
 
 interface GamePicksViewProps {
   leagueId: string;
-  week: number;
   games: readonly PickGame[];
   isLoading: boolean;
   error: Error | null;
@@ -52,7 +51,7 @@ function TeamButton({ team, points, spread, side, selected, locked, result, onPi
   );
 }
 
-export function GamePicksView({ leagueId, week, games, isLoading, error }: GamePicksViewProps) {
+export function GamePicksView({ leagueId, games, isLoading, error }: GamePicksViewProps) {
   const now = new Date(useMinuteClock());
   const [picks, setPicks] = useState<Record<string, PickSide> | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -60,8 +59,7 @@ export function GamePicksView({ leagueId, week, games, isLoading, error }: GameP
   // game can never overtake each other and leave the display ahead of the data.
   const inFlight = useRef(new Set<string>());
   const [saving, setSaving] = useState<ReadonlySet<string>>(new Set());
-  const weekGames = useMemo(() => weeklyPickGames(games, week), [games, week]);
-  const playoffCount = useMemo(() => games.filter(game => game.week === week && game.playoff !== null).length, [games, week]);
+  const weekGames = useMemo(() => postseasonPickGames(games), [games]);
 
   useEffect(() => {
     let current = true;
@@ -120,7 +118,7 @@ export function GamePicksView({ leagueId, week, games, isLoading, error }: GameP
       <Card>
         <CardHeader className="pb-2">
           <CardTitle className="flex flex-wrap items-center justify-between gap-2 text-lg">
-            <span>Week {week} game picks</span>
+            <span>Bowls/Post Season</span>
             {weekGames.length > 0 && (
               <Badge variant="outline">{pickedCount} of {weekGames.length} picked{correctCount > 0 && ` · ${correctCount} correct`}</Badge>
             )}
@@ -128,7 +126,7 @@ export function GamePicksView({ leagueId, week, games, isLoading, error }: GameP
         </CardHeader>
         <CardContent className="text-sm text-muted-foreground">
           Choose the winner of each game. One point for every correct pick. Each game locks when it kicks off.
-          {playoffCount > 0 && ' College Football Playoff games are picked in the bracket.'}
+          {' College Football Playoff games are picked separately using the Playoff bracket button above.'}
         </CardContent>
       </Card>
 
@@ -136,9 +134,7 @@ export function GamePicksView({ leagueId, week, games, isLoading, error }: GameP
 
       {weekGames.length === 0 && (
         <Card><CardContent className="py-6 text-muted-foreground">
-          {playoffCount > 0
-            ? 'The only games this week are College Football Playoff games. Fill out your bracket in the Playoff Bracket tab.'
-            : 'No games are scheduled for this week yet.'}
+          No non-CFP postseason games are scheduled yet.
         </CardContent></Card>
       )}
 
