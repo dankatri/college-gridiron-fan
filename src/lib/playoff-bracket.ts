@@ -6,7 +6,7 @@
  * Picks are stored as seeds, never team names, so a bracket survives a team
  * being renamed or its logo changing.
  */
-import type { PickGame, PickGameFacts, PickTeam, PlayoffRound } from './game-picks';
+import { winnerSide, type PickGame, type PickGameFacts, type PickTeam, type PlayoffRound } from './game-picks';
 
 export const PLAYOFF_TEAMS = 12;
 
@@ -63,6 +63,9 @@ export const ROUND_POINTS: Record<PlayoffRound, number> = {
 };
 
 export const MAX_BRACKET_POINTS = BRACKET_SLOTS.reduce((total, slot) => total + ROUND_POINTS[slot.round], 0);
+export const BRACKET_COMPLETION_BONUS = 4;
+
+export type LateBracketPicks = Partial<Record<SlotId, { gameId: string; seed: number }>>;
 
 /** The first-round pairs, as [higher seed, lower seed]. */
 export const FIRST_ROUND_PAIRS: readonly (readonly [number, number])[] = [[5, 12], [6, 11], [7, 10], [8, 9]];
@@ -116,6 +119,52 @@ export function pruneBracketPicks(picks: BracketPicks): BracketPicks {
 
 export function isBracketComplete(picks: BracketPicks): boolean {
   return BRACKET_SLOTS.every(slot => picks[slot.id] !== undefined);
+}
+
+/** Match real games to bracket slots only once both participants are known. */
+export function actualBracketMatchups(games: readonly PickGameFacts[], seeds: readonly PlayoffSeed[]) {
+  const teamBySeed = new Map(seeds.map(team => [team.seed, team.id]));
+  const winners: BracketPicks = {};
+  const matchups = new Map<SlotId, { game: PickGameFacts; teams: [number, number] }>();
+  for (const slot of BRACKET_SLOTS) {
+    const [a, b] = slotMatchup(slot, winners);
+    if (a === null || b === null) continue;
+    const idA = teamBySeed.get(a);
+    const idB = teamBySeed.get(b);
+    if (!idA || !idB || idA === idB) continue;
+    const matched = games.filter(game => game.playoff === slot.round && (
+      (game.homeId === idA && game.awayId === idB) || (game.homeId === idB && game.awayId === idA)
+    ));
+    if (matched.length !== 1) continue;
+    const game = matched[0];
+    matchups.set(slot.id, { game, teams: [a, b] });
+    const winner = winnerSide(game);
+    if (winner) winners[slot.id] = (winner === 'home' ? game.homeId : game.awayId) === idA ? a : b;
+  }
+  return matchups;
+}
+
+export function canPickLate(original: number | undefined, matchup: { teams: readonly number[] }): boolean {
+  return original === undefined || !matchup.teams.includes(original);
+}
+
+export function completionBonus(picks: BracketPicks, savedAt: Date | null, lock: Date | null): number {
+  return savedAt && lock && savedAt < lock && isBracketComplete(picks) ? BRACKET_COMPLETION_BONUS : 0;
+}
+
+export function scoreLatePicks(original: BracketPicks, picks: LateBracketPicks, matchups: ReturnType<typeof actualBracketMatchups>, seeds: readonly PlayoffSeed[]): number {
+  const seedByTeam = new Map(seeds.map(team => [team.id, team.seed]));
+  let points = 0;
+  for (const [slot, matchup] of matchups) {
+    if (!canPickLate(original[slot], matchup)) continue;
+    const { game } = matchup;
+    const pick = picks[slot];
+    const winner = winnerSide(game);
+    if (pick?.gameId === game.id && winner && game.playoff && pick.seed === seedByTeam.get(winner === 'home' ? game.homeId : game.awayId)) {
+      points += ROUND_POINTS[game.playoff] / 2;
+    }
+  }
+  return points;
 }
 
 export interface FinalScore {

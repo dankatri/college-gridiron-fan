@@ -621,7 +621,7 @@ function App() {
                   <div className="flex flex-wrap items-center justify-center gap-2 text-sm text-green-600 bg-green-50 border border-green-200 rounded-lg p-2">
                     <Trophy size={16} />
                     {postseasonView === 'bracket'
-                      ? 'Pick your playoff bracket - locks at the first CFP kickoff'
+                      ? 'Original bracket picks lock at the first CFP kickoff'
                       : 'Bowls/Post Season: pick the winner of each non-CFP game - each game locks at kickoff'}
                   </div>
                 );

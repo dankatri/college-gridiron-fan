@@ -3,6 +3,7 @@ import { toast } from 'sonner';
 import { CheckCircle, Lock, XCircle } from '@phosphor-icons/react';
 import { isGameLocked, postseasonPickGames, spreadLabel, winnerSide, type PickGame, type PickSide, type PickTeam } from '@/lib/game-picks';
 import { fetchGamePicks, saveGamePick } from '@/lib/pick-api';
+import { bowlLogo } from '@/lib/bowl-branding';
 import { useMinuteClock } from '@/hooks/use-minute-clock';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -52,14 +53,15 @@ function TeamButton({ team, points, spread, side, selected, locked, result, onPi
 }
 
 export function GamePicksView({ leagueId, games, isLoading, error }: GamePicksViewProps) {
-  const now = new Date(useMinuteClock());
+  const clock = useMinuteClock();
+  const now = new Date(clock);
   const [picks, setPicks] = useState<Record<string, PickSide> | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   // A game's buttons stay disabled until its save settles, so requests for one
   // game can never overtake each other and leave the display ahead of the data.
   const inFlight = useRef(new Set<string>());
   const [saving, setSaving] = useState<ReadonlySet<string>>(new Set());
-  const weekGames = useMemo(() => postseasonPickGames(games), [games]);
+  const weekGames = useMemo(() => postseasonPickGames(games, new Date(clock)), [games, clock]);
 
   useEffect(() => {
     let current = true;
@@ -148,9 +150,18 @@ export function GamePicksView({ leagueId, games, isLoading, error }: GamePicksVi
             const mine = picks?.[game.id];
             const resultFor = (side: PickSide) => winner === null ? null : winner === side ? 'correct' : 'wrong';
             const started = game.homePoints !== null || game.awayPoints !== null;
+            const logo = game.eventName ? bowlLogo(game.eventName) : null;
             return (
               <Card key={game.id}>
                 <CardContent className="space-y-2 py-3">
+                  {game.eventName && (
+                    <div className="flex items-center gap-3 border-b pb-3">
+                      {logo && <img src={logo} alt="" width={48} height={48} loading="lazy"
+                        className="h-12 w-12 shrink-0 rounded bg-white p-1 object-contain"
+                        onError={event => { event.currentTarget.hidden = true; }} />}
+                      <h4 className="min-w-0 text-balance break-words text-sm font-semibold leading-snug sm:text-base">{game.eventName}</h4>
+                    </div>
+                  )}
                   <div className="flex items-stretch gap-2">
                     <TeamButton team={game.away} points={started ? game.awayPoints : null} spread={spreadLabel(game.line, 'away')} side="away"
                       selected={mine === 'away'} locked={locked || !picks || busy} result={mine === 'away' ? resultFor('away') : null} onPick={side => void choose(game, side)} />

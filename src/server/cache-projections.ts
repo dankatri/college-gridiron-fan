@@ -242,11 +242,12 @@ export function projectScheduleGate(year: number) {
  * carries names and logos for every game of the postseason, which scoring and
  * lock checks never need, so only the few fields they use leave the database.
  */
-export function projectPickGames(year: number, filter: { ids?: readonly string[]; playoff?: boolean; completed?: boolean } = {}) {
+export function projectPickGames(year: number, filter: { ids?: readonly string[]; playoff?: boolean; completed?: boolean; completedOrPlayoff?: boolean } = {}) {
   const conditions = [sql`c.key = ${gamesCacheKey(year)}`];
   if (filter.ids) conditions.push(sql`${JSON.stringify(filter.ids)}::jsonb @> jsonb_build_array(g.value->'id')`);
   if (filter.playoff) conditions.push(sql`jsonb_typeof(g.value->'playoff') = 'string'`);
   if (filter.completed) conditions.push(sql`g.value->'completed' = 'true'::jsonb`);
+  if (filter.completedOrPlayoff) conditions.push(sql`(g.value->'completed' = 'true'::jsonb or jsonb_typeof(g.value->'playoff') = 'string')`);
   return sql`
     select jsonb_build_object(
       'id', g.value->'id', 'week', g.value->'week', 'kickoff', g.value->'kickoff',

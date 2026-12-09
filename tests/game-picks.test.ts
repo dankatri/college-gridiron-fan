@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  isGameLocked, isGamePickWeek, scoreGamePicks, spreadLabel, toFacts, weeklyPickGames, winnerSide, type PickGame, type PickTeam,
+  isGameLocked, isGamePickWeek, postseasonPickGames, scoreGamePicks, spreadLabel, toFacts, weeklyPickGames, winnerSide, type PickGame, type PickTeam,
 } from '../src/lib/game-picks';
 import { computePickStandings } from '../src/server/pick-standings';
 import { buildGameLines, buildPickGames, pickGameRegressions } from '../src/server/cfbd-transform';
+import { bowlLogo } from '../src/lib/bowl-branding';
 import type { CfbdGame, CfbdGameLines, CfbdTeam } from '../src/server/cfbd';
 import {
-  bracketLockTime, BRACKET_SLOTS, deriveSeeds, finalScoreDistance, isBracketComplete, MAX_BRACKET_POINTS,
+  actualBracketMatchups, bracketLockTime, BRACKET_SLOTS, canPickLate, completionBonus, deriveSeeds, finalScoreDistance, isBracketComplete, MAX_BRACKET_POINTS,
   observeSeedCandidate, SEED_CONFIRMATION_MS,
   playoffResults, pruneBracketPicks, scoreBracket, slotMatchup, validateBracketPicks, validateFinalScore,
   type BracketPicks, type PlayoffSeed,
@@ -34,6 +35,18 @@ test('the weekly list is that week\'s non-playoff games in kickoff order', () =>
     game({ id: 'other-week', week: 15 }),
   ], 14);
   assert.deepEqual(list.map(item => item.id), ['early', 'late']);
+});
+
+test('championship-week games leave the bowls list once the week closes, bowls and playoff stay where they belong', () => {
+  const games = [
+    game({ id: 'ccg', week: 14, kickoff: '2026-12-06T01:00:00.000Z', completed: true, homePoints: 31, awayPoints: 24 }),
+    game({ id: 'bowl', week: 15, kickoff: '2026-12-19T18:00:00.000Z' }),
+    game({ id: 'cfp', week: 15, playoff: 'first-round' }),
+    game({ id: 'rivalry', week: 13 }),
+  ];
+  const ids = (now: string) => postseasonPickGames(games, new Date(now)).map(item => item.id);
+  assert.deepEqual(ids('2026-12-09T05:59:59.999Z'), ['ccg', 'bowl']);
+  assert.deepEqual(ids('2026-12-09T06:00:00.000Z'), ['bowl']);
 });
 
 test('a game locks at its own kickoff, not with the rest of the week', () => {
@@ -94,6 +107,42 @@ test('changing an early pick drops the later picks that depended on it', () => {
 function cfp(id: string, playoff: PickGame['playoff'], home: number, away: number, homePoints: number, awayPoints: number): PickGame {
   return game({ id, playoff, home: team(String(home)), away: team(String(away)), homePoints, awayPoints, completed: true });
 }
+
+test('late picks follow confirmed winners rather than the predicted bracket', () => {
+  const first = cfp('first', 'first-round', 8, 9, 10, 20);
+  const quarter = cfp('quarter', 'quarterfinal', 9, 1, 21, 17);
+  const matches = actualBracketMatchups([quarter, first].map(toFacts), seeds);
+  const matchup = matches.get('qf-0')!;
+  assert.equal(matchup.game.id, quarter.id);
+  assert.deepEqual(matchup.teams, [1, 9]);
+  assert.equal(canPickLate(8, matchup), true);
+  assert.equal(canPickLate(undefined, matchup), true);
+  assert.equal(canPickLate(1, matchup), false);
+  assert.equal(actualBracketMatchups([quarter, { ...first, completed: false }].map(toFacts), seeds).has('qf-0'), false);
+});
+
+test('standings score eligible late wins at half value and award the saved completion bonus independently', () => {
+  const kickoff = '2026-12-19T01:00:00.000Z';
+  const games = [
+    { ...cfp('first', 'first-round', 8, 9, 10, 20), kickoff },
+    { ...cfp('quarter', 'quarterfinal', 1, 9, 17, 21), kickoff: '2026-12-31T01:00:00.000Z' },
+  ].map(toFacts);
+  const savedAt = new Date(Date.parse(kickoff) - 1);
+  const original = { ...chalk, 'qf-0': 8, 'sf-0': 8, final: 8 } satisfies BracketPicks;
+  assert.equal(completionBonus(original, new Date(kickoff), new Date(kickoff)), 0);
+  assert.equal(completionBonus(original, savedAt, bracketLockTime(games)), 4);
+  const standings = computePickStandings({
+    members: ['complete', 'blank', 'wrong'].map(userId => ({ userId, username: userId, avatarUrl: null })),
+    picksByUser: new Map(),
+    bracketByUser: new Map([
+      ['complete', { picks: original, savedAt, finalScore: null, latePicks: { 'qf-0': { gameId: 'quarter', seed: 9 } } }],
+      ['blank', { picks: {}, savedAt, finalScore: null, latePicks: { 'r1-3': { gameId: 'first', seed: 9 } } }],
+      ['wrong', { picks: {}, savedAt, finalScore: null, latePicks: { 'r1-3': { gameId: 'first', seed: 8 }, 'qf-0': { gameId: 'old', seed: 9 } } }],
+    ]),
+    games, seeds,
+  });
+  assert.deepEqual(standings.map(entry => [entry.userId, entry.bracketPoints]), [['complete', 5], ['blank', 0.5], ['wrong', 0]]);
+});
 
 test('a bracket scores 1/2/4/8 per correct pick, crediting a team that wins its round whoever it beat', () => {
   const games = [
@@ -254,10 +303,24 @@ test('only FBS teams are pickable even when the directory carries FCS teams', ()
   }) as unknown as CfbdGame;
   const picks = buildPickGames({
     teams: [cfbdTeam(1, 'fbs'), cfbdTeam(2, 'fbs'), cfbdTeam(3, 'fcs')],
-    games: [cfbdGame(10, 1, 2), cfbdGame(11, 1, 3), cfbdGame(12, 3, 3)],
+    games: [{ ...cfbdGame(10, 1, 2), notes: '  TaxSlayer Gator Bowl  ' }, cfbdGame(11, 1, 3), cfbdGame(12, 3, 3),
+      { ...cfbdGame(13, 1, 2), notes: '   ' }, cfbdGame(14, 1, 2)],
     weekForDate: () => 14,
   });
-  assert.deepEqual(picks.map(item => item.id), ['10']);
+  assert.deepEqual(picks.map(item => item.id), ['10', '13', '14']);
+  assert.deepEqual(picks.map(item => item.eventName), ['TaxSlayer Gator Bowl', null, null]);
+});
+
+test('bowl logos match event names across sponsors and punctuation without guessing unknown branding', () => {
+  assert.ok(bowlLogo('TaxSlayer Gator Bowl')?.includes('Gator_Bowl_Logo.png'));
+  assert.equal(bowlLogo('New Sponsor Gator Bowl'), bowlLogo('TaxSlayer Gator Bowl'));
+  assert.ok(bowlLogo('Pop-Tarts Bowl')?.includes('Pop-Tarts_Bowl.png'));
+  assert.equal(bowlLogo('Sheraton Hawai\u2018i Bowl'), bowlLogo('Hawaii Bowl'));
+  assert.ok(bowlLogo('Duke\u2019s Mayo Bowl')?.includes('Duke_s_Mayo_Bowl'));
+  assert.equal(bowlLogo('Unknown Bowl'), null);
+  assert.equal(bowlLogo('SEC Championship'), null);
+  assert.equal(bowlLogo('New Mexico Bowl'), bowlLogo('Isleta New Mexico Bowl'));
+  assert.notEqual(bowlLogo('Frisco Football Classic'), bowlLogo('Frisco Bowl'));
 });
 
 test('a spread reads from each team side and a pick-em is PK', () => {

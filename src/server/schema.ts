@@ -170,6 +170,7 @@ export const bracketPicks = pgTable(
       .references(() => users.id, { onDelete: 'cascade' }),
     season: integer('season').notNull(),
     picks: jsonb('picks').$type<Record<string, number>>().notNull(),
+    latePicks: jsonb('late_picks').$type<import('../lib/playoff-bracket').LateBracketPicks>().notNull().default({}),
     finalWinnerScore: integer('final_winner_score'),
     finalLoserScore: integer('final_loser_score'),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),

@@ -49,6 +49,36 @@ test('the bracket follows winners across connected rounds and saves from a narro
   expect(app.errors).toEqual([]);
 });
 
+test('a half-point pick survives reopening without replacing the original bracket', async ({ page }) => {
+  const app = await mockApp(page);
+  const seed = (number: number) => team(String(number), `Team ${number}`);
+  app.state.seeds = Array.from({ length: 12 }, (_, index) => ({ ...seed(index + 1), seed: index + 1 }));
+  app.state.games = [
+    { ...game('first-a', '2026-12-19T01:00:00Z', seed(8), seed(9)), playoff: 'first-round', completed: true, homePoints: 10, awayPoints: 20 },
+    { ...game('first-b', '2026-12-19T02:00:00Z', seed(5), seed(12)), playoff: 'first-round', completed: true, homePoints: 20, awayPoints: 10 },
+    { ...game('quarter-a', '2026-12-31T01:00:00Z', seed(1), seed(9)), playoff: 'quarterfinal' },
+    { ...game('quarter-b', '2026-12-31T02:00:00Z', seed(4), seed(5)), playoff: 'quarterfinal' },
+  ];
+  const original = { 'r1-3': 8, 'qf-0': 8, 'qf-1': 4 };
+  app.state.bracket.picks = original;
+  await page.clock.setFixedTime(new Date('2026-12-28T15:00:00Z'));
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Playoff bracket', exact: true }).click();
+  const replacement = page.getByRole('group', { name: 'Team 1 vs. Team 9' });
+  const pick = replacement.getByRole('button', { name: 'Pick Team 9' });
+  await expect(replacement.getByText('Original pick: Team 8', { exact: false })).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Team 4 vs. Team 5' })).toHaveCount(0);
+  await expect(page.getByRole('group', { name: 'Team 5 vs. Team 12' })).toHaveCount(0);
+  await pick.click();
+  await expect(pick).toHaveAttribute('aria-pressed', 'true');
+  expect(app.state.bracket.latePicks).toEqual({ 'qf-0': { gameId: 'quarter-a', seed: 9 } });
+  expect(app.state.bracket.picks).toEqual(original);
+  await page.reload();
+  await page.getByRole('button', { name: 'Playoff bracket', exact: true }).click();
+  await expect(pick).toHaveAttribute('aria-pressed', 'true');
+  expect(app.errors).toEqual([]);
+});
+
 test('from week 14 members pick game winners instead of players', async ({ page }) => {
   const app = await mockApp(page);
   app.state.games = [
@@ -85,6 +115,35 @@ test('from week 14 members pick game winners instead of players', async ({ page 
 
   await page.getByRole('button', { name: 'Playoff bracket', exact: true }).click();
   await expect(page.getByText('The playoff bracket opens once the field is set.')).toBeVisible();
+  expect(app.errors).toEqual([]);
+});
+
+test('bowl cards show event names and logos while missing branding stays usable on mobile', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const app = await mockApp(page);
+  await page.route('https://bowlseason.com/images/**', route => route.request().url().includes('Gator_Bowl')
+    ? route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48"><rect width="48" height="48" fill="green"/></svg>' })
+    : route.abort());
+  app.state.games = [
+    { ...game('gator', '2026-12-27T18:00:00Z', team('1', 'Gator Home'), team('2', 'Gator Away')), eventName: 'TaxSlayer Gator Bowl' },
+    { ...game('unknown', '2026-12-28T18:00:00Z', team('3', 'Unknown Home'), team('4', 'Unknown Away')), eventName: 'A New Sponsor With A Very Long Name Invitational Bowl' },
+    { ...game('broken', '2026-12-29T18:00:00Z', team('5', 'Texas Home'), team('6', 'Texas Away')), eventName: "Kinder's Texas Bowl" },
+    game('legacy', '2026-12-30T18:00:00Z', team('7', 'Legacy Home'), team('8', 'Legacy Away')),
+  ];
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Bowls/Post Season', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'TaxSlayer Gator Bowl' })).toBeVisible();
+  const logo = page.locator('img[src*="Gator_Bowl_Logo"]');
+  await expect(logo).toBeVisible();
+  await expect(logo).toHaveAttribute('alt', '');
+  await expect.poll(() => logo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+  await expect(page.getByRole('heading', { name: 'A New Sponsor With A Very Long Name Invitational Bowl' })).toBeVisible();
+  await page.getByRole('heading', { name: "Kinder's Texas Bowl" }).scrollIntoViewIfNeeded();
+  await expect(page.locator('img[src*="Texas_Bowl"]')).toBeHidden();
+  await page.getByRole('button', { name: 'Pick Legacy Home' }).click();
+  await expect(page.getByText('1 of 4 picked')).toBeVisible();
+  expect(app.state.gamePicks).toEqual({ legacy: 'home' });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
   expect(app.errors).toEqual([]);
 });
 

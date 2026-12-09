@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { PickSide } from './game-picks';
-import type { BracketPicks, FinalScore } from './playoff-bracket';
+import type { BracketPicks, FinalScore, LateBracketPicks, SlotId } from './playoff-bracket';
 
 async function request<T>(url: string, schema: z.ZodType<T>, init?: RequestInit): Promise<T> {
   const response = await fetch(url, { credentials: 'include', signal: AbortSignal.timeout(20_000), ...init });
@@ -27,10 +27,14 @@ export const saveGamePick = (leagueId: string, gameId: string, pick: PickSide | 
 export const fetchBracket = (leagueId: string) =>
   request(`/api/leagues/${leagueId}/bracket`, z.object({
     picks: z.record(z.number()), finalScore: finalScore.nullable(),
-  })).then(result => ({ picks: result.picks as BracketPicks, finalScore: result.finalScore as FinalScore | null }));
+    latePicks: z.record(z.object({ gameId: z.string(), seed: z.number() })).default({}), bonusPoints: z.number().default(0),
+  })).then(result => ({ ...result, picks: result.picks as BracketPicks, latePicks: result.latePicks as LateBracketPicks }));
 
 export const saveBracket = (leagueId: string, picks: BracketPicks, score: FinalScore | null) =>
-  request(`/api/leagues/${leagueId}/bracket`, z.object({ saved: z.boolean() }), json('PUT', { picks, finalScore: score }));
+  request(`/api/leagues/${leagueId}/bracket`, z.object({ saved: z.boolean(), bonusPoints: z.number().default(0) }), json('PUT', { picks, finalScore: score }));
+
+export const saveLateBracketPick = (leagueId: string, slot: SlotId, gameId: string, seed: number) =>
+  request(`/api/leagues/${leagueId}/bracket`, z.object({ saved: z.boolean() }), json('PUT', { slot, gameId, seed }));
 
 export const pickStandingSchema = z.object({
   userId: z.string(), username: z.string(), avatarUrl: z.string().nullable(), rank: z.number(),
