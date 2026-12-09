@@ -24,9 +24,10 @@ export default async function handler(request: Request): Promise<Response> {
         .from(gamePicks).where(and(eq(gamePicks.leagueId, leagueId), eq(gamePicks.season, SEASON_YEAR))),
       db.select({
         userId: bracketPicks.userId, picks: bracketPicks.picks,
+        latePicks: bracketPicks.latePicks, savedAt: bracketPicks.updatedAt,
         winnerScore: bracketPicks.finalWinnerScore, loserScore: bracketPicks.finalLoserScore,
       }).from(bracketPicks).where(and(eq(bracketPicks.leagueId, leagueId), eq(bracketPicks.season, SEASON_YEAR))),
-      loadPickGameFacts({ completed: true }),
+      loadPickGameFacts({ completedOrPlayoff: true }),
       loadPlayoffSeeds(),
     ]);
 
@@ -38,6 +39,7 @@ export default async function handler(request: Request): Promise<Response> {
     }
     const bracketByUser = new Map(bracketRows.map(row => [row.userId, {
       picks: row.picks as BracketPicks,
+      latePicks: row.latePicks, savedAt: row.savedAt,
       finalScore: row.winnerScore !== null && row.loserScore !== null
         ? { winnerScore: row.winnerScore, loserScore: row.loserScore } : null,
     }]));

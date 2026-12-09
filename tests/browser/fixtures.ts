@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import type { Player } from '../../src/lib/types';
-import type { BracketPicks, FinalScore, PlayoffSeed } from '../../src/lib/playoff-bracket';
+import { BRACKET_COMPLETION_BONUS, isBracketComplete, type BracketPicks, type FinalScore, type LateBracketPicks, type PlayoffSeed, type SlotId } from '../../src/lib/playoff-bracket';
 import { SEASON_STAT_FIELDS, seasonPlayerStatsSchema, type SeasonPlayerStats, type SeasonStatsPayload } from '../../src/lib/season-stats';
 
 export function actualStats(playerId: string, overrides: Partial<SeasonPlayerStats> = {}): SeasonPlayerStats {
@@ -76,7 +76,7 @@ export async function mockApp(page: Page) {
     seasonStats: SeasonStatsPayload;
     leagues: typeof league[];
     games: unknown[]; gamePicks: Record<string, 'home' | 'away'>;
-    seeds: PlayoffSeed[] | null; bracket: { picks: BracketPicks; finalScore: FinalScore | null };
+    seeds: PlayoffSeed[] | null; bracket: { picks: BracketPicks; finalScore: FinalScore | null; latePicks: LateBracketPicks; bonusPoints: number };
     playerPool: Player[]; lineups: typeof lineup[]; usage: Array<{ playerId: string; timesUsed: number }>;
   } = {
     currentUser: user,
@@ -84,7 +84,7 @@ export async function mockApp(page: Page) {
     leagues: [structuredClone(league)],
     schedulesFail: false, liveFail: false, liveRefreshing: false, seasonFail: false, playerPool: players,
     liveStatsMissing: false, livePendingTeams: null, games: [], gamePicks: {},
-    seeds: null, bracket: { picks: {}, finalScore: null },
+    seeds: null, bracket: { picks: {}, finalScore: null, latePicks: {}, bonusPoints: 0 },
     seasonStats: {
       season: 2026, updatedAt: now, availableWeeks: [0, 1], missingWeeks: [],
       stats: live.stats.map(({ week: _week, lastUpdated: _lastUpdated, ...stats }) => stats),
@@ -122,8 +122,13 @@ export async function mockApp(page: Page) {
     }
     if (url.pathname.endsWith('/bracket')) {
       if (request.method() === 'PUT') {
-        state.bracket = request.postDataJSON();
-        return respond({ saved: true });
+        const body = request.postDataJSON() as { slot: SlotId; gameId: string; seed: number } | { picks: BracketPicks; finalScore: FinalScore | null };
+        if ('slot' in body) {
+          state.bracket.latePicks[body.slot] = { gameId: body.gameId, seed: body.seed };
+          return respond({ saved: true });
+        }
+        state.bracket = { ...state.bracket, ...body, bonusPoints: isBracketComplete(body.picks) ? BRACKET_COMPLETION_BONUS : 0 };
+        return respond({ saved: true, bonusPoints: state.bracket.bonusPoints });
       }
       return respond(state.bracket);
     }

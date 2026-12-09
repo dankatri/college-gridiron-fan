@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { CheckCircle, Lock, XCircle } from '@phosphor-icons/react';
-import { toFacts, type PickGame, type PlayoffRound } from '@/lib/game-picks';
+import { isGameLocked, toFacts, winnerSide, type PickGame, type PlayoffRound } from '@/lib/game-picks';
 import {
-  BRACKET_SLOTS, bracketLockTime, isBracketComplete, MAX_BRACKET_POINTS, playoffResults, pruneBracketPicks,
-  ROUND_LABELS, ROUND_POINTS, slotMatchup, validateFinalScore, type BracketPicks, type BracketSlot, type PlayoffSeed, type SlotId,
+  actualBracketMatchups, BRACKET_COMPLETION_BONUS, BRACKET_SLOTS, bracketLockTime, canPickLate, isBracketComplete,
+  MAX_BRACKET_POINTS, playoffResults, pruneBracketPicks,
+  ROUND_LABELS, ROUND_POINTS, slotMatchup, validateFinalScore,
+  type BracketPicks, type BracketSlot, type FinalScore, type LateBracketPicks, type PlayoffSeed, type SlotId,
 } from '@/lib/playoff-bracket';
-import { fetchBracket, saveBracket } from '@/lib/pick-api';
+import { fetchBracket, saveBracket, saveLateBracketPick } from '@/lib/pick-api';
 import { useMinuteClock } from '@/hooks/use-minute-clock';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -68,19 +70,27 @@ function SeedButton({ seed, placeholder, selected, disabled, result, onClick }: 
 
 export function BracketView({ leagueId, seeds, games }: BracketViewProps) {
   const now = new Date(useMinuteClock());
-  const [picks, setPicks] = useState<BracketPicks>({});
-  const [winnerScore, setWinnerScore] = useState('');
-  const [loserScore, setLoserScore] = useState('');
+  const [draftPicks, setPicks] = useState<BracketPicks>({});
+  const [savedPicks, setSavedPicks] = useState<BracketPicks>({});
+  const [draftWinnerScore, setWinnerScore] = useState('');
+  const [draftLoserScore, setLoserScore] = useState('');
+  const [savedScore, setSavedScore] = useState<FinalScore | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [latePicks, setLatePicks] = useState<LateBracketPicks>({});
+  const [bonusPoints, setBonusPoints] = useState(0);
 
   const facts = useMemo(() => games.filter(game => game.playoff !== null).map(toFacts), [games]);
   const lock = useMemo(() => bracketLockTime(facts), [facts]);
   const locked = lock !== null && now >= lock;
+  const picks = locked ? savedPicks : draftPicks;
+  const winnerScore = locked ? String(savedScore?.winnerScore ?? '') : draftWinnerScore;
+  const loserScore = locked ? String(savedScore?.loserScore ?? '') : draftLoserScore;
   const seedByNumber = useMemo(() => new Map((seeds ?? []).map(seed => [seed.seed, seed])), [seeds]);
   const results = useMemo(() => playoffResults(facts, seeds ?? []), [facts, seeds]);
+  const matchups = useMemo(() => actualBracketMatchups(facts, seeds ?? []), [facts, seeds]);
 
   useEffect(() => {
     let current = true;
@@ -90,6 +100,10 @@ export function BracketView({ leagueId, seeds, games }: BracketViewProps) {
     fetchBracket(leagueId).then(result => {
       if (!current) return;
       setPicks(result.picks);
+      setSavedPicks(result.picks);
+      setSavedScore(result.finalScore);
+      setLatePicks(result.latePicks);
+      setBonusPoints(result.bonusPoints ?? 0);
       setWinnerScore(result.finalScore ? String(result.finalScore.winnerScore) : '');
       setLoserScore(result.finalScore ? String(result.finalScore.loserScore) : '');
       setLoaded(true);
@@ -133,15 +147,41 @@ export function BracketView({ leagueId, seeds, games }: BracketViewProps) {
     }
     setSaving(true);
     try {
-      await saveBracket(leagueId, picks, hasScore ? parsedScore : null);
+      const score = hasScore ? parsedScore : null;
+      const { bonusPoints } = await saveBracket(leagueId, picks, score);
+      setSavedPicks(picks);
+      setSavedScore(score);
+      setBonusPoints(bonusPoints ?? 0);
       setDirty(false);
-      toast.success(complete && scoreValid ? 'Bracket saved!' : 'Bracket saved. You can come back and finish it before the playoff starts.');
+      toast.success(complete ? 'Bracket saved!' : 'Bracket saved. You can come back and finish it before the playoff starts.');
     } catch (reason) {
       toast.error(reason instanceof Error ? reason.message : 'Your bracket could not be saved');
     } finally {
       setSaving(false);
     }
   };
+
+  const saveLate = async (slot: SlotId, gameId: string, seed: number) => {
+    setSaving(true);
+    try {
+      await saveLateBracketPick(leagueId, slot, gameId, seed);
+      setLatePicks(current => ({ ...current, [slot]: { gameId, seed } }));
+      toast.success('Half-point pick saved');
+    } catch (reason) {
+      toast.error(reason instanceof Error ? reason.message : 'Your pick could not be saved');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const lateMatchups = locked && loaded ? BOARD_SLOTS.flatMap(slot => {
+    const matchup = matchups.get(slot.id);
+    if (!matchup) return [];
+    const selected = latePicks[slot.id]?.gameId === matchup.game.id ? latePicks[slot.id]?.seed : undefined;
+    const gameLocked = isGameLocked(matchup.game, now);
+    if (selected === undefined && (gameLocked || !canPickLate(picks[slot.id], matchup))) return [];
+    return [{ slot, matchup, selected, gameLocked }];
+  }).sort((a, b) => a.matchup.game.kickoff.localeCompare(b.matchup.game.kickoff)) : [];
 
   const resultFor = (slot: BracketSlot, seed: number): 'correct' | 'wrong' | 'pending' => {
     const decided = results.winners[slot.round];
@@ -157,7 +197,7 @@ export function BracketView({ leagueId, seeds, games }: BracketViewProps) {
           <CardTitle className="flex flex-wrap items-center justify-between gap-2 text-lg">
             <span>College Football Playoff bracket</span>
             {locked
-              ? <Badge variant="outline" className="gap-1"><Lock size={12} /> Locked</Badge>
+              ? <Badge variant="outline" className="gap-1"><Lock size={12} /> Original picks locked</Badge>
               : lock && <Badge variant="outline">Locks {lock.toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</Badge>}
           </CardTitle>
         </CardHeader>
@@ -167,11 +207,45 @@ export function BracketView({ leagueId, seeds, games }: BracketViewProps) {
             {ROUNDS.map(round => `${ROUND_LABELS[round]} ${ROUND_POINTS[round]}`).join(', ')} (up to {MAX_BRACKET_POINTS}).
             A pick counts when that team wins its round.
           </p>
+          <p>Save all {BRACKET_SLOTS.length} picks before the first kickoff for {BRACKET_COMPLETION_BONUS} bonus points.
+            After that, pick a confirmed matchup for half points if your original pick is out or blank. Each game locks at kickoff.</p>
+          {bonusPoints > 0 && <Badge variant="outline">+{bonusPoints} complete bracket bonus</Badge>}
           <p>Tie-breaker: predict the score of the national championship. The closest combined miss wins any tie on points.</p>
         </CardContent>
       </Card>
 
       {loadError && <Card><CardContent className="py-4" role="alert">{loadError}</CardContent></Card>}
+
+      {lateMatchups.length > 0 && (
+        <Card>
+          <CardHeader><CardTitle className="text-lg">Half-point picks</CardTitle></CardHeader>
+          <CardContent className="grid gap-3 sm:grid-cols-2">
+            {lateMatchups.map(({ slot, matchup, selected, gameLocked }) => {
+              const { game, teams } = matchup;
+              const winner = winnerSide(game);
+              const winnerId = winner === 'home' ? game.homeId : winner === 'away' ? game.awayId : null;
+              const original = picks[slot.id];
+              return (
+                <div key={slot.id} role="group"
+                  aria-label={teams.map(seed => seedByNumber.get(seed)?.name).join(' vs. ')}
+                  className="overflow-hidden divide-y rounded-lg border">
+                  <p className="px-2 py-2 text-xs text-muted-foreground">
+                    {ROUND_LABELS[slot.round]} · {ROUND_POINTS[slot.round] / 2} pts · {gameLocked ? 'Locked' : 'Open'}
+                    {' · '}{original === undefined ? 'Originally blank' : `Original pick: ${seedByNumber.get(original)?.name}`}
+                  </p>
+                  {teams.map(number => {
+                    const seed = seedByNumber.get(number) ?? null;
+                    return <SeedButton key={number} seed={seed} selected={selected === number}
+                      disabled={saving || gameLocked || !canPickLate(original, matchup)}
+                      result={winnerId ? winnerId === seed?.id ? 'correct' : 'wrong' : null}
+                      onClick={() => { if (selected !== number) void saveLate(slot.id, game.id, number); }} />;
+                  })}
+                </div>
+              );
+            })}
+          </CardContent>
+        </Card>
+      )}
 
       <p className="text-xs text-muted-foreground lg:hidden">Scroll sideways to follow your picks through each round.</p>
       <div role="region" aria-label="Tournament bracket" tabIndex={0}

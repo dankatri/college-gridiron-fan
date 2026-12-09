@@ -519,9 +519,13 @@ in `src/lib/game-picks.ts`.
 - **Playoff bracket.** Opens when the 12-team field is published and stays
   editable until the first playoff game kicks off. It can be saved partially.
   Points per correct pick: first round 1, quarterfinal 2, semifinal 4,
-  championship 8 (max 4x1 + 4x2 + 2x4 + 8 = 28). A pick counts when that seed
+  championship 8 (28 total before bonuses). An original pick counts when that seed
   wins a game in that round, whoever it beat. Changing an earlier pick clears
-  the later picks that depended on it.
+  the later picks that depended on it. Save all 11 original winners before the
+  first kickoff to earn 4 bonus points, regardless of results or tie-breaker.
+  After the playoff starts, a blank pick or a pick whose team did not reach its
+  matchup can be filled from the two confirmed teams before that game's kickoff.
+  Correct late picks earn half the round points and do not change the original bracket.
 - **Tie-breaker.** The predicted national championship score (champion's score
   and runner-up's score, whole numbers 0-150, champion ahead). Ties on points go
   to the smaller combined miss; no prediction ranks last.
@@ -550,7 +554,9 @@ in `src/lib/game-picks.ts`.
   line when one is posted, and the last line is kept once a game leaves the feed.
   `/api/games` merges the lines in; games without a line simply show none. Picks live in the
   `game_picks` and `bracket_picks` tables, which must exist before the endpoints
-  are used (`drizzle-kit push`).
+  are used (`drizzle-kit push`). Apply the schema update adding
+  `bracket_picks.late_picks` before deploying late picks; existing rows default
+  to an empty late-pick map and retain their original save timestamp.
 
 ## Measured changes
 

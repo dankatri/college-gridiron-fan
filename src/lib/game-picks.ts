@@ -4,6 +4,8 @@
  * picked once, up front, as a bracket (see playoff-bracket.ts).
  */
 
+import { REGULAR_SEASON_LAST_WEEK, weekBoundary } from './season-config';
+
 export const GAME_PICK_START_WEEK = 14;
 
 export type PlayoffRound = 'first-round' | 'quarterfinal' | 'semifinal' | 'final';
@@ -34,6 +36,7 @@ export interface PickGame {
   completed: boolean;
   neutralSite: boolean;
   playoff: PlayoffRound | null;
+  eventName?: string | null;
   /** Attached by /api/games from the `lines-{year}` cache; absent until a line is posted. */
   line?: GameLine | null;
 }
@@ -60,8 +63,14 @@ export function spreadLabel(line: GameLine | null | undefined, side: PickSide): 
 
 export const isGamePickWeek = (week: number) => week >= GAME_PICK_START_WEEK;
 
-export const postseasonPickGames = (games: readonly PickGame[]) =>
-  games.filter(game => isGamePickWeek(game.week) && game.playoff === null)
+/** Championship-week games leave the list once that week closes; bowls stay. */
+export const postseasonPickGames = (games: readonly PickGame[], now = new Date()) =>
+  games.filter(game => {
+    if (!isGamePickWeek(game.week) || game.playoff !== null) return false;
+    if (game.week > REGULAR_SEASON_LAST_WEEK) return true;
+    const closes = weekBoundary(game.week + 1);
+    return closes === undefined || now < closes;
+  })
     .sort((a, b) => a.kickoff.localeCompare(b.kickoff) || a.id.localeCompare(b.id));
 
 /** Games a member picks one by one; playoff games belong to the bracket. */

@@ -12,6 +12,7 @@ const gamesPayload = z.object({
     id: z.string(), week: z.number().int(), kickoff: z.string(), kickoffTbd: z.boolean(),
     home: team, away: team, homePoints: z.number().nullable(), awayPoints: z.number().nullable(),
     completed: z.boolean(), neutralSite: z.boolean(),
+    eventName: z.string().nullable().optional(),
     playoff: z.enum(['first-round', 'quarterfinal', 'semifinal', 'final']).nullable(),
     line: z.object({ spread: z.number(), overUnder: z.number().nullable() }).nullish(),
   })),

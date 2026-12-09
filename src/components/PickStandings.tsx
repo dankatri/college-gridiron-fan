@@ -22,7 +22,8 @@ export function PickStandings({ leagueId }: { leagueId: string }) {
       <CardHeader>
         <CardTitle>Game Picks standings</CardTitle>
         <p className="text-sm text-muted-foreground">
-          One point per correct game pick from week 13, plus bracket points. Ties go to whoever predicted the championship score more closely.
+          One point per correct non-CFP pick, plus bracket points and any completion bonus.
+          Ties go to whoever predicted the championship score more closely.
         </p>
       </CardHeader>
       <CardContent>

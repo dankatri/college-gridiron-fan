@@ -71,7 +71,7 @@ export async function fixture(context: TestContext, url: string) {
         updated_at timestamptz not null default now(), primary key(league_id,user_id,season,game_id));
       create table bracket_picks (league_id uuid not null references leagues(id) on delete cascade,
         user_id uuid not null references users(id) on delete cascade, season integer not null,
-        picks jsonb not null, final_winner_score integer, final_loser_score integer,
+        picks jsonb not null, late_picks jsonb not null default '{}'::jsonb, final_winner_score integer, final_loser_score integer,
         updated_at timestamptz not null default now(), primary key(league_id,user_id,season));
       create table data_cache (key text primary key, data jsonb not null, updated_at timestamptz not null default now());
     `);

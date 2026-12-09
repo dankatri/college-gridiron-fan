@@ -1,6 +1,7 @@
 import { scoreGamePicks, type PickGameFacts, type PickSide } from '../lib/game-picks';
 import {
-  finalScoreDistance, playoffResults, scoreBracket, type BracketPicks, type FinalScore, type PlayoffSeed,
+  actualBracketMatchups, bracketLockTime, completionBonus, finalScoreDistance, playoffResults, scoreBracket, scoreLatePicks,
+  type BracketPicks, type FinalScore, type LateBracketPicks, type PlayoffSeed,
 } from '../lib/playoff-bracket';
 
 export interface PickMember {
@@ -12,6 +13,8 @@ export interface PickMember {
 export interface MemberBracket {
   picks: BracketPicks;
   finalScore: FinalScore | null;
+  latePicks?: LateBracketPicks;
+  savedAt?: Date;
 }
 
 export interface PickStanding extends PickMember {
@@ -39,6 +42,8 @@ export function computePickStandings(input: {
   seeds: readonly PlayoffSeed[];
 }): PickStanding[] {
   const results = playoffResults(input.games, input.seeds);
+  const lock = bracketLockTime(input.games);
+  const matchups = actualBracketMatchups(input.games, input.seeds);
   const standings = input.members.map(member => {
     const picks = input.picksByUser.get(member.userId) ?? {};
     const weeklyPoints: Record<number, number> = {};
@@ -52,7 +57,11 @@ export function computePickStandings(input: {
       gamesDecided += score.decided;
     }
     const bracket = input.bracketByUser.get(member.userId);
-    const bracketPoints = bracket ? scoreBracket(bracket.picks, results).points : 0;
+    const bracketPoints = bracket
+      ? scoreBracket(bracket.picks, results).points
+        + scoreLatePicks(bracket.picks, bracket.latePicks ?? {}, matchups, input.seeds)
+        + completionBonus(bracket.picks, bracket.savedAt ?? null, lock)
+      : 0;
     return {
       ...member, rank: 0, gamePoints, gamesDecided, bracketPoints, weeklyPoints,
       totalPoints: gamePoints + bracketPoints,

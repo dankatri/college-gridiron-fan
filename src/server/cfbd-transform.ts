@@ -518,6 +518,7 @@ export function buildPickGames(options: {
       home: toTeam(home), away: toTeam(away),
       homePoints: game.homePoints ?? null, awayPoints: game.awayPoints ?? null,
       completed, neutralSite: game.neutralSite === true, playoff: playoffRoundFromNotes(game.notes),
+      eventName: game.notes?.trim() || null,
     });
   }
   return picks.sort((a, b) => a.kickoff.localeCompare(b.kickoff) || a.id.localeCompare(b.id));
